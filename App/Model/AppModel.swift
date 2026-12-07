@@ -11,6 +11,8 @@ struct WatchRecord: Codable, Hashable, Identifiable {
     var updatedAt: Date
 
     var id: String { hit.id }
+    /// One history entry per title, whichever source it was last watched from.
+    var titleKey: String { TitleMatching.normalize(hit.name) }
 
     var progress: Double {
         duration > 0 ? min(1, position / duration) : 0
@@ -59,7 +61,7 @@ final class AppModel {
         let defaults = UserDefaults.standard
         sources = Self.load([VodSource].self, key: Keys.sources, defaults: defaults) ?? Self.bundledSources()
         settings = Self.load(AppSettings.self, key: Keys.settings, defaults: defaults) ?? AppSettings()
-        history = Self.load([WatchRecord].self, key: Keys.history, defaults: defaults) ?? []
+        history = Self.oneEntryPerTitle(Self.load([WatchRecord].self, key: Keys.history, defaults: defaults) ?? [])
         favorites = Self.load([SearchHit].self, key: Keys.favorites, defaults: defaults) ?? []
         searchHistory = Self.load([String].self, key: Keys.searchHistory, defaults: defaults) ?? []
         health = Self.load([String: SourceHealth].self, key: Keys.health, defaults: defaults) ?? [:]
@@ -102,15 +104,6 @@ final class AppModel {
             }
             continuation.onTermination = { _ in task.cancel() }
         }
-    }
-
-    func recordPlayback(_ hit: SearchHit, succeeded: Bool) {
-        health[hit.sourceURL, default: SourceHealth()].recordPlayback(succeeded: succeeded)
-    }
-
-    /// Orders hits for the same title so sources that have been playing well come first.
-    func ranked(_ hits: [SearchHit]) -> [SearchHit] {
-        SourceRanking.rank(hits, health: health)
     }
 
     func resume(_ source: VodSource) {
@@ -160,7 +153,8 @@ final class AppModel {
     // MARK: History & favorites
 
     func record(_ hit: SearchHit, episodeIndex: Int, episodeName: String, position: Double, duration: Double) {
-        var list = history.filter { $0.id != hit.id }
+        let titleKey = TitleMatching.normalize(hit.name)
+        var list = history.filter { $0.id != hit.id && $0.titleKey != titleKey }
         list.insert(WatchRecord(
             hit: hit, episodeIndex: episodeIndex, episodeName: episodeName,
             position: position, duration: duration, updatedAt: Date()
@@ -174,7 +168,14 @@ final class AppModel {
 
     func watchRecord(forAnyOf hits: [SearchHit]) -> WatchRecord? {
         let ids = Set(hits.map(\.id))
-        return history.first { ids.contains($0.id) }
+        let titles = Set(hits.map { TitleMatching.normalize($0.name) })
+        return history.first { ids.contains($0.id) } ?? history.first { titles.contains($0.titleKey) }
+    }
+
+    /// Keeps the newest entry of each title (history is newest first).
+    private static func oneEntryPerTitle(_ records: [WatchRecord]) -> [WatchRecord] {
+        var seen: Set<String> = []
+        return records.filter { seen.insert($0.titleKey).inserted }
     }
 
     func removeHistory(_ record: WatchRecord) {

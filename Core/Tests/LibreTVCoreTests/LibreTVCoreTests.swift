@@ -195,19 +195,27 @@ import Testing
         h.recordSearch(succeeded: true, at: now)
         #expect(!h.isPaused(at: now))
     }
+}
 
-    @Test func ranksWorkingSourcesFirstAndSinksOnesThatRecentlyBroke() {
-        func hit(_ url: String) -> SearchHit {
-            SearchHit(sourceName: url, sourceURL: url, vodId: "1", name: "片")
-        }
-        var good = SourceHealth(), broken = SourceHealth()
-        for _ in 0..<5 { good.recordPlayback(succeeded: true) }
-        for _ in 0..<5 { broken.recordPlayback(succeeded: true) }
-        for _ in 0..<3 { broken.recordPlayback(succeeded: false) }
-        let ranked = SourceRanking.rank([hit("a"), hit("broken"), hit("b"), hit("good")], health: ["good": good, "broken": broken])
-        #expect(ranked.map(\.sourceURL) == ["good", "a", "b", "broken"])
-        var bad = SourceHealth()
-        bad.recordPlayback(succeeded: false)
-        #expect(SourceRanking.rank([hit("bad"), hit("a")], health: ["bad": bad]).map(\.sourceURL) == ["a", "bad"])
+@Suite struct VideoResolutionTests {
+    @Test func readsHighestVariantFromMasterPlaylist() {
+        let master = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=1280x720
+        720/index.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080
+        1080/index.m3u8
+        """
+        #expect(VideoResolution.height(fromMasterPlaylist: master) == 1080)
+        #expect(VideoResolution.height(fromMasterPlaylist: "#EXT-X-STREAM-INF:BANDWIDTH=6000000\nhd.m3u8") == 1080)
+    }
+
+    @Test func readsSPSFromTransportStreamPacket() {
+        // SPS from a real 1440x1080 H.264 stream, wrapped in one 188-byte TS packet.
+        let sps: [UInt8] = [0x67, 0x64, 0x00, 0x28, 0xAC, 0xD9, 0x40, 0x5A, 0x02, 0x27, 0xE5, 0xC0, 0x5A, 0x80, 0x80, 0x80,
+                            0xA0, 0x00, 0x00, 0x7D, 0x20, 0x00, 0x17, 0x70, 0x01, 0xE3, 0x06, 0x32, 0xC0]
+        var packet: [UInt8] = [0x47, 0x41, 0x00, 0x10, 0x00, 0x00, 0x00, 0x01] + sps + [0x00, 0x00, 0x01, 0x68]
+        packet += Array(repeating: 0xFF, count: 188 - packet.count)
+        #expect(VideoResolution.height(fromTransportStream: Data(packet)) == 1080)
     }
 }

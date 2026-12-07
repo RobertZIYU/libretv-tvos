@@ -41,7 +41,6 @@ final class PlaybackController {
     private var alternatives: [SearchHit]
     private var tried: Set<String> = []
     private var searchedForMore = false
-    private var playedCurrentHit = false
     private var isStopped = false
 
     var currentEpisode: Episode { episodes[episodeIndex] }
@@ -137,10 +136,6 @@ final class PlaybackController {
         switch item.status {
         case .readyToPlay:
             switchingMessage = nil
-            if !playedCurrentHit {
-                playedCurrentHit = true
-                app.recordPlayback(hit, succeeded: true)
-            }
             if let seek = pendingSeek {
                 pendingSeek = nil
                 player.seek(to: CMTime(seconds: seek, preferredTimescale: 600))
@@ -160,7 +155,6 @@ final class PlaybackController {
             load(index: episodeIndex, resumeAt: position, adFilter: false)
         } else {
             player.replaceCurrentItem(with: nil)
-            if !playedCurrentHit { app.recordPlayback(hit, succeeded: false) }
             Task { await switchSource(resumeAt: position, lastError: error) }
         }
     }
@@ -186,7 +180,6 @@ final class PlaybackController {
                 ?? (detail.episodes.indices.contains(failedIndex) ? failedIndex : nil)
             guard let index else { continue }
             hit = next
-            playedCurrentHit = false
             episodes = detail.episodes
             load(index: index, resumeAt: position, adFilter: app.settings.filterAds)
             return
@@ -196,7 +189,7 @@ final class PlaybackController {
         errorMessage = lastError.map { "所有来源都无法播放（\($0.localizedDescription)）" } ?? "所有来源都无法播放此视频"
     }
 
-    /// Every enabled source, paused ones included, searched for this title; untried matches only, same year and best record first.
+    /// Every enabled source, paused ones included, searched for this title; untried matches only, same year first.
     private func moreSources() async -> [SearchHit] {
         let target = TitleMatching.normalize(request.title)
         let year = request.hit.year
@@ -204,8 +197,7 @@ final class PlaybackController {
         for await outcome in app.searchAll(request.title, includePaused: true) {
             found += outcome.hits.filter { TitleMatching.normalize($0.name) == target && !tried.contains($0.id) }
         }
-        let ranked = app.ranked(found)
-        return ranked.filter { $0.year == year } + ranked.filter { $0.year != year }
+        return found.filter { $0.year == year } + found.filter { $0.year != year }
     }
 
     private func didFinishEpisode() {

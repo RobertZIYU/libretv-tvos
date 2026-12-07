@@ -11,7 +11,7 @@ public struct SourceSearchOutcome: Sendable {
 public struct CMSClient: Sendable {
     public var maxPages: Int
     public var sourceTimeout: TimeInterval
-    private let http: HTTPClient
+    let http: HTTPClient
 
     public init(http: HTTPClient = HTTPClient(), maxPages: Int = 3, sourceTimeout: TimeInterval = 10) {
         self.http = http

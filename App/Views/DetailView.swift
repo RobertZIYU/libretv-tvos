@@ -1,7 +1,8 @@
 import LibreTVCore
 import SwiftUI
 
-/// Poster, info, source picker and episode grid for one title. Switching source keeps the episode position.
+/// Poster, info, source picker and episode grid for one title. Every source is probed on open: playable ones
+/// are listed fastest first and picked by default, ones that can't play here are hidden.
 struct DetailView: View {
     @Environment(AppModel.self) private var app
     let request: DetailRequest
@@ -13,16 +14,20 @@ struct DetailView: View {
     @State private var isLoading = false
     @State private var isFindingSources = false
     @State private var detailCache: [String: VideoDetail] = [:]
-    @State private var failedDetails: Set<String> = []
+    @State private var probes: [String: ProbeResult] = [:]
+    @State private var userPicked = false
+    @State private var showUnplayable = false
+    @State private var searchedForMore = false
 
     private var title: String { detail?.title ?? selected?.name ?? request.title }
+    /// This title's history entry, from whichever source it was watched; resuming works on any source.
     private var record: WatchRecord? { app.watchRecord(forAnyOf: hits) }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 50) {
                 header
-                if hits.count > 1 { sourcePicker }
+                if hits.count > 1 || !unplayableHits.isEmpty { sourcePicker }
                 episodesSection
                 if let desc = detail?.desc, !desc.isEmpty {
                     Text(desc)
@@ -38,9 +43,11 @@ struct DetailView: View {
         }
         .task {
             guard hits.isEmpty else { return }
-            hits = app.ranked(request.hits)
+            hits = request.hits
             let preferred = record.flatMap { r in hits.first { $0.id == r.id } } ?? hits.first
-            if let preferred { await select(preferred, autoAdvance: true) }
+            async let shown: Void = { if let preferred { await select(preferred) } }()
+            await probe(hits)
+            await shown
         }
     }
 
@@ -79,7 +86,7 @@ struct DetailView: View {
     private var actionButtons: some View {
         HStack(spacing: 30) {
             if let episodes = detail?.episodes, !episodes.isEmpty {
-                if let record, record.id == selected?.id, episodes.indices.contains(record.episodeIndex) {
+                if let record, episodes.indices.contains(record.episodeIndex) {
                     Button {
                         play(index: record.episodeIndex, resume: record.position)
                     } label: {
@@ -117,11 +124,18 @@ struct DetailView: View {
 
     private var sourcePicker: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("来源（\(hits.count)）").font(.title3.bold())
+            HStack(spacing: 20) {
+                Text("来源（可播放 \(playableHits.count) / 共 \(hits.count)）").font(.title3.bold())
+                if probes.count < hits.count {
+                    ProgressView()
+                    Text("正在检测…").font(.callout).foregroundStyle(.secondary)
+                }
+            }
             ScrollView(.horizontal) {
                 HStack(spacing: 24) {
-                    ForEach(hits) { hit in
+                    ForEach(listedHits) { hit in
                         Button {
+                            userPicked = true
                             Task { await select(hit) }
                         } label: {
                             VStack(alignment: .leading, spacing: 4) {
@@ -129,9 +143,18 @@ struct DetailView: View {
                                     if hit.id == selected?.id { Image(systemName: "checkmark.circle.fill") }
                                     Text(hit.sourceName).font(.callout.bold())
                                 }
-                                Text(hit.remarks ?? hit.year ?? " ").font(.caption).foregroundStyle(.secondary)
+                                Text(probeStatus(hit)).font(.caption).foregroundStyle(.secondary)
                             }
                             .frame(minWidth: 220, alignment: .leading)
+                        }
+                    }
+                    if !unplayableHits.isEmpty {
+                        Button {
+                            showUnplayable.toggle()
+                        } label: {
+                            Text(showUnplayable ? "隐藏无法播放的来源" : "\(unplayableHits.count) 个来源无法播放，已隐藏")
+                                .font(.callout)
+                                .frame(minWidth: 220)
                         }
                     }
                 }
@@ -139,6 +162,67 @@ struct DetailView: View {
             }
             .scrollClipDisabled()
         }
+    }
+
+    /// Verified-playable sources, highest resolution first, then fastest.
+    private var playableHits: [SearchHit] {
+        func tier(_ hit: SearchHit) -> Int {
+            switch probes[hit.id]?.height ?? 0 {
+            case 2000...: 4
+            case 1000...: 3
+            case 700...: 2
+            default: 1
+            }
+        }
+        return hits.filter { probes[$0.id]?.isPlayable == true }.sorted {
+            let (a, b) = (tier($0), tier($1))
+            return a != b ? a > b : (probes[$0.id]?.latency ?? 0) < (probes[$1.id]?.latency ?? 0)
+        }
+    }
+
+    private var unplayableHits: [SearchHit] {
+        hits.filter { probes[$0.id]?.isPlayable == false }
+    }
+
+    private var listedHits: [SearchHit] {
+        playableHits + hits.filter { probes[$0.id] == nil } + (showUnplayable ? unplayableHits : [])
+    }
+
+    private func probeStatus(_ hit: SearchHit) -> String {
+        guard let result = probes[hit.id] else { return "检测中…" }
+        guard result.isPlayable else { return "无法播放" }
+        let quality = result.height.map(VideoResolution.label) ?? "可播放"
+        return [quality, String(format: "%.1f 秒", result.latency), hit.remarks].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Probes sources in parallel; as results arrive the top of the list becomes the default, unless the user picked one.
+    /// If none of them can play, searches every source (paused ones too) for more and probes those.
+    private func probe(_ list: [SearchHit]) async {
+        let cms = app.cms
+        let jobs = list.filter { probes[$0.id] == nil }.map { ($0, app.source(for: $0)) }
+        await withTaskGroup(of: (String, ProbeResult).self) { group in
+            for (hit, source) in jobs {
+                group.addTask { (hit.id, await cms.probe(hit, source: source)) }
+            }
+            for await (id, result) in group {
+                probes[id] = result
+                if let detail = result.detail { detailCache[id] = detail }
+                await selectBestPlayable()
+            }
+        }
+        if playableHits.isEmpty, !hits.isEmpty, probes.count == hits.count, !searchedForMore {
+            searchedForMore = true
+            await findMoreSources()
+        }
+    }
+
+    private func selectBestPlayable() async {
+        guard !userPicked else { return }
+        if let resumable = playableHits.first(where: { $0.id == record?.id }) {
+            if selected?.id != resumable.id { await select(resumable) }
+            return
+        }
+        if let best = playableHits.first, selected?.id != best.id { await select(best) }
     }
 
     // MARK: Episodes
@@ -151,7 +235,7 @@ struct DetailView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 24)], spacing: 24) {
                     ForEach(Array(episodes.enumerated()), id: \.offset) { index, episode in
                         Button {
-                            let resume = (record?.id == selected?.id && record?.episodeIndex == index) ? record?.position ?? 0 : 0
+                            let resume = record?.episodeIndex == index ? record?.position ?? 0 : 0
                             play(index: index, resume: resume)
                         } label: {
                             Text(episode.name)
@@ -167,13 +251,12 @@ struct DetailView: View {
     }
 
     private func isCurrent(_ index: Int) -> Bool {
-        record?.id == selected?.id && record?.episodeIndex == index
+        record?.episodeIndex == index
     }
 
     // MARK: Actions
 
-    /// With `autoAdvance`, a source whose details fail to load is skipped for the next one, searching more if all fail.
-    private func select(_ hit: SearchHit, autoAdvance: Bool = false) async {
+    private func select(_ hit: SearchHit) async {
         selected = hit
         loadError = nil
         if let cached = detailCache[hit.id] {
@@ -190,20 +273,6 @@ struct DetailView: View {
             detail = result
         } catch {
             guard selected?.id == hit.id else { return }
-            failedDetails.insert(hit.id)
-            if autoAdvance {
-                if let next = hits.first(where: { !failedDetails.contains($0.id) }) {
-                    await select(next, autoAdvance: true)
-                    return
-                }
-                if !isFindingSources {
-                    await findMoreSources()
-                    if let next = hits.first(where: { !failedDetails.contains($0.id) }) {
-                        await select(next, autoAdvance: true)
-                        return
-                    }
-                }
-            }
             loadError = "\(hit.sourceName)：\(error.localizedDescription)" + (hits.count > 1 ? "，请换个来源" : "")
         }
     }
@@ -216,7 +285,7 @@ struct DetailView: View {
             episodes: episodes,
             startIndex: index,
             resumePosition: resume,
-            alternatives: hits.filter { $0.id != selected.id }
+            alternatives: (listedHits + unplayableHits.filter { !listedHits.contains($0) }).filter { $0.id != selected.id }
         )
     }
 
@@ -226,11 +295,16 @@ struct DetailView: View {
         defer { isFindingSources = false }
         let target = TitleMatching.normalize(request.title)
         let known = Set(hits.map(\.id))
+        var found: [SearchHit] = []
         for await outcome in app.searchAll(request.title, includePaused: true) {
             let matches = outcome.hits.filter { TitleMatching.normalize($0.name) == target && !known.contains($0.id) }
             let existing = Set(hits.map(\.id))
-            hits.append(contentsOf: matches.filter { !existing.contains($0.id) })
+            let fresh = matches.filter { !existing.contains($0.id) }
+            hits.append(contentsOf: fresh)
+            found += fresh
         }
+        isFindingSources = false
+        await probe(found)
     }
 
     static func clock(_ seconds: Double) -> String {
