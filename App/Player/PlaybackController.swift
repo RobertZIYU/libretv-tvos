@@ -9,6 +9,8 @@ struct PlaybackRequest: Identifiable, Hashable {
     var episodes: [Episode]
     var startIndex: Int
     var resumePosition: Double
+    /// Other sources for the same title, tried in order when this one fails to play.
+    var alternatives: [SearchHit] = []
 
     var id: String { "\(hit.id)#\(startIndex)" }
 }
@@ -22,6 +24,9 @@ final class PlaybackController {
     private(set) var episodeIndex: Int
     private(set) var errorMessage: String?
     private(set) var isNearEnd = false
+    private(set) var switchingMessage: String?
+    private(set) var hit: SearchHit
+    private(set) var episodes: [Episode]
 
     let request: PlaybackRequest
     private let app: AppModel
@@ -31,15 +36,20 @@ final class PlaybackController {
     private var timeObserver: Any?
     private var statusObservation: NSKeyValueObservation?
     private var endObserver: NSObjectProtocol?
+    private var failObserver: NSObjectProtocol?
     private var lastSaved = Date.distantPast
+    private var alternatives: [SearchHit]
+    private var isStopped = false
 
-    var episodes: [Episode] { request.episodes }
     var currentEpisode: Episode { episodes[episodeIndex] }
     var hasNext: Bool { episodeIndex + 1 < episodes.count }
 
     init(request: PlaybackRequest, app: AppModel) {
         self.request = request
         self.app = app
+        hit = request.hit
+        episodes = request.episodes
+        alternatives = request.alternatives
         episodeIndex = min(max(0, request.startIndex), max(0, request.episodes.count - 1))
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -48,6 +58,7 @@ final class PlaybackController {
     }
 
     func stop() {
+        isStopped = true
         saveProgress()
         player.pause()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -55,6 +66,8 @@ final class PlaybackController {
         statusObservation = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = nil
     }
 
     func play(index: Int) {
@@ -106,26 +119,64 @@ final class PlaybackController {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.didFinishEpisode() }
         }
+        if let failObserver { NotificationCenter.default.removeObserver(failObserver) }
+        failObserver = NotificationCenter.default.addObserver(
+            forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main
+        ) { [weak self] note in
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            MainActor.assumeIsolated { self?.playbackFailed(item, error: error) }
+        }
     }
 
     private func statusChanged(_ item: AVPlayerItem) {
         guard item === player.currentItem else { return }
         switch item.status {
         case .readyToPlay:
+            switchingMessage = nil
             if let seek = pendingSeek {
                 pendingSeek = nil
                 player.seek(to: CMTime(seconds: seek, preferredTimescale: 600))
             }
         case .failed:
-            if usingAdFilter {
-                // The filtered path failed; fall back to the untouched stream.
-                load(index: episodeIndex, resumeAt: pendingSeek ?? 0, adFilter: false)
-            } else {
-                errorMessage = item.error?.localizedDescription ?? "无法播放此视频，请尝试其他来源"
-            }
+            playbackFailed(item, error: item.error)
         default:
             break
         }
+    }
+
+    private func playbackFailed(_ item: AVPlayerItem, error: Error?) {
+        guard item === player.currentItem, !isStopped else { return }
+        let position = max(pendingSeek ?? 0, player.currentTime().seconds.isFinite ? player.currentTime().seconds : 0)
+        if usingAdFilter {
+            // The filtered path failed; fall back to the untouched stream.
+            load(index: episodeIndex, resumeAt: position, adFilter: false)
+        } else {
+            player.replaceCurrentItem(with: nil)
+            Task { await switchSource(resumeAt: position, lastError: error) }
+        }
+    }
+
+    /// Plays the same episode from the next source that has it; shows an error once every source has failed.
+    private func switchSource(resumeAt position: Double, lastError: Error?) async {
+        let failedEpisode = currentEpisode.name
+        let failedIndex = episodeIndex
+        while !alternatives.isEmpty, !isStopped {
+            let next = alternatives.removeFirst()
+            switchingMessage = "\(hit.sourceName) 无法播放，正在换到 \(next.sourceName)…"
+            let source = app.source(for: next)
+            guard let detail = try? await withDeadline(seconds: 15, { try await self.app.cms.detail(vodId: next.vodId, source: source) }),
+                  !isStopped else { continue }
+            let index = detail.episodes.firstIndex { $0.name == failedEpisode }
+                ?? (detail.episodes.indices.contains(failedIndex) ? failedIndex : nil)
+            guard let index else { continue }
+            hit = next
+            episodes = detail.episodes
+            load(index: index, resumeAt: position, adFilter: app.settings.filterAds)
+            return
+        }
+        switchingMessage = nil
+        guard !isStopped else { return }
+        errorMessage = lastError.map { "所有来源都无法播放（\($0.localizedDescription)）" } ?? "所有来源都无法播放此视频"
     }
 
     private func didFinishEpisode() {
@@ -151,7 +202,7 @@ final class PlaybackController {
         let position = player.currentTime().seconds
         let duration = player.currentItem?.duration.seconds ?? 0
         app.record(
-            request.hit,
+            hit,
             episodeIndex: episodeIndex,
             episodeName: currentEpisode.name,
             position: position.isFinite ? position : 0,
@@ -169,7 +220,7 @@ final class PlaybackController {
         }
         var items = [item(.commonIdentifierTitle, request.title)]
         if episodes.count > 1 {
-            items.append(item(.iTunesMetadataTrackSubTitle, "\(episodes[index].name) · \(request.hit.sourceName)"))
+            items.append(item(.iTunesMetadataTrackSubTitle, "\(episodes[index].name) · \(hit.sourceName)"))
         }
         return items
     }

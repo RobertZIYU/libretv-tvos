@@ -199,7 +199,8 @@ struct DetailView: View {
             title: title,
             episodes: episodes,
             startIndex: index,
-            resumePosition: resume
+            resumePosition: resume,
+            alternatives: hits.filter { $0.id != selected.id }
         )
     }
 

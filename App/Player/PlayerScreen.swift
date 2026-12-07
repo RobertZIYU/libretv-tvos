@@ -17,6 +17,14 @@ struct PlayerScreen: View {
                     .ignoresSafeArea()
                 if let message = controller.errorMessage {
                     errorOverlay(message)
+                } else if let message = controller.switchingMessage {
+                    Label(message, systemImage: "arrow.triangle.2.circlepath")
+                        .font(.callout)
+                        .padding(.horizontal, 36)
+                        .padding(.vertical, 20)
+                        .background(.regularMaterial, in: Capsule())
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .padding(.top, 60)
                 }
             }
         }
@@ -35,7 +43,7 @@ struct PlayerScreen: View {
                 if let controller, controller.hasNext {
                     Button("播放下一集") { controller.playNext() }
                 }
-                Button("返回换个来源") { dismiss() }
+                Button("返回") { dismiss() }
             }
         }
         .padding(80)
