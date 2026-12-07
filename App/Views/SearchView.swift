@@ -1,0 +1,123 @@
+import LibreTVCore
+import SwiftUI
+
+/// The Search tab: tvOS search keyboard, debounced so every keystroke doesn't hit every source.
+struct SearchView: View {
+    @Environment(AppModel.self) private var app
+    @State private var text = ""
+    @State private var model = SearchModel()
+
+    var body: some View {
+        ScrollView {
+            if text.trimmingCharacters(in: .whitespaces).isEmpty {
+                SearchHistoryList { text = $0 }
+            } else {
+                SearchResultsContent(model: model)
+            }
+        }
+        .searchable(text: $text, prompt: "片名、演员")
+        .task(id: text) {
+            try? await Task.sleep(for: .milliseconds(900))
+            guard !Task.isCancelled else { return }
+            model.search(text, app: app)
+        }
+    }
+}
+
+/// Search results pushed from elsewhere (e.g. tapping a Douban title).
+struct SearchResultsView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    let query: String
+    @State private var model = SearchModel()
+
+    var body: some View {
+        ScrollView {
+            Text("搜索：\(query)").font(.title2.bold()).padding(.horizontal, 80).frame(maxWidth: .infinity, alignment: .leading)
+            SearchResultsContent(model: model, onBack: { dismiss() })
+        }
+        .onAppear { model.search(query, app: app) }
+    }
+}
+
+struct SearchResultsContent: View {
+    @Environment(AppModel.self) private var app
+    let model: SearchModel
+    /// Pushed results need something focusable while empty: tvOS's Back button does nothing on a screen with no focus.
+    var onBack: (() -> Void)?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            if app.enabledSources.isEmpty {
+                NoSourcesBanner()
+                backButton.padding(.horizontal, 80)
+            } else {
+                status
+                PosterGrid(items: model.groups) { group in
+                    PosterLink(
+                        route: .detail(group.detailRequest),
+                        title: group.title,
+                        pic: group.pic,
+                        subtitle: [group.year, group.typeName].compactMap { $0 }.joined(separator: " · "),
+                        badge: group.hits.count > 1 ? "\(group.hits.count) 个来源" : group.hits.first?.sourceName
+                    )
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var status: some View {
+        HStack(spacing: 20) {
+            if model.isSearching {
+                ProgressView()
+                Text("正在搜索 \(model.finishedSources)/\(model.totalSources) 个来源…")
+            } else if !model.query.isEmpty {
+                Text(model.groups.isEmpty ? "没有找到「\(model.query)」" : "找到 \(model.groups.count) 个结果")
+                if !model.failures.isEmpty {
+                    Text("· \(model.failures.count) 个来源失败").foregroundStyle(.secondary)
+                }
+            }
+            if model.groups.isEmpty {
+                Spacer().frame(width: 20)
+                backButton
+            }
+        }
+        .font(.callout)
+        .padding(.horizontal, 80)
+    }
+
+    @ViewBuilder
+    private var backButton: some View {
+        if let onBack {
+            Button(action: onBack) { Label("返回", systemImage: "chevron.backward") }
+        }
+    }
+}
+
+private struct SearchHistoryList: View {
+    @Environment(AppModel.self) private var app
+    let select: (String) -> Void
+
+    var body: some View {
+        if !app.searchHistory.isEmpty {
+            VStack(alignment: .leading, spacing: 24) {
+                HStack {
+                    Text("最近搜索").font(.title3.bold())
+                    Spacer()
+                    Button("清除") { app.clearSearchHistory() }
+                }
+                ScrollView(.horizontal) {
+                    HStack(spacing: 24) {
+                        ForEach(app.searchHistory, id: \.self) { term in
+                            Button(term) { select(term) }
+                        }
+                    }
+                    .padding(.vertical, 20)
+                }
+                .scrollClipDisabled()
+            }
+            .padding(.horizontal, 80)
+        }
+    }
+}

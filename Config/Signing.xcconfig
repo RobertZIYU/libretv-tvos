@@ -1,0 +1,4 @@
+// Your Apple developer Team ID goes in Config/Local.xcconfig (git-ignored):
+//   DEVELOPMENT_TEAM = ABCDE12345
+// The bundle ID includes it, so free Apple IDs get a unique ID automatically.
+#include? "Local.xcconfig"

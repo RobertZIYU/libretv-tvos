@@ -1,0 +1,9 @@
+.DS_Store
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+Config/Local.xcconfig
+build/
+App/Sources.json

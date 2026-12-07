@@ -1,0 +1,6 @@
+{
+  "name": "内置点播源",
+  "sources": [
+    { "name": "示例源（替换成真实地址）", "url": "https://example.com/api.php/provide/vod" }
+  ]
+}
