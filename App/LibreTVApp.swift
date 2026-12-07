@@ -5,6 +5,9 @@ import SwiftUI
 @main
 struct LibreTVApp: App {
     @State private var app = AppModel()
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(DownloadsAppDelegate.self) private var downloadsDelegate
+    #endif
 
     init() {
         // Sound even with the ring/silent switch off, and keeps playing in Picture in Picture.
@@ -63,10 +66,19 @@ struct RootView: View {
         TabView {
             Tab("首页", systemImage: "house") { RoutedStack { HomeView() } }
             Tab("搜索", systemImage: "magnifyingglass") { RoutedStack { SearchView() } }
+            #if os(iOS)
+            // A phone fits fewer tabs: history, favorites and downloads share one.
+            Tab("我的", systemImage: "rectangle.stack") { RoutedStack { LibraryHub() } }
+            #else
             Tab("历史", systemImage: "clock") { RoutedStack { HistoryView() } }
             Tab("收藏", systemImage: "heart") { RoutedStack { FavoritesView() } }
+            #endif
             Tab("设置", systemImage: "gearshape") { RoutedStack { SettingsView() } }
         }
+        #if os(iOS)
+        // iPad: a tab bar that can open into a sidebar; iPhone keeps the bottom tab bar.
+        .tabViewStyle(.sidebarAdaptable)
+        #endif
     }
 }
 

@@ -1,21 +1,33 @@
 import LibreTVCore
 import SwiftUI
 
-/// The Search tab: tvOS search keyboard, debounced so every keystroke doesn't hit every source.
+/// The Search tab: search box (debounced so every keystroke doesn't hit every source); with nothing typed,
+/// recent searches and the category browser.
 struct SearchView: View {
     @Environment(AppModel.self) private var app
     @State private var text = ""
     @State private var model = SearchModel()
+    @State private var categories = CategoryState()
 
     var body: some View {
         ScrollView {
             if text.trimmingCharacters(in: .whitespaces).isEmpty {
-                SearchHistoryList { text = $0 }
+                VStack(alignment: .leading, spacing: Layout.sectionSpacing * 0.8) {
+                    SearchHistoryList { text = $0 }
+                    CategoryBrowser(state: categories)
+                }
+                .padding(.top, Layout.shelfVerticalPadding * 2)
             } else {
                 SearchResultsContent(model: model)
             }
         }
+        #if os(iOS)
+        .navigationTitle("搜索")
+        // Always visible: with the categories below, a pull-to-reveal search bar is easy to miss.
+        .searchable(text: $text, placement: .navigationBarDrawer(displayMode: .always), prompt: "片名、演员")
+        #else
         .searchable(text: $text, prompt: "片名、演员")
+        #endif
         .task(id: text) {
             try? await Task.sleep(for: .milliseconds(900))
             guard !Task.isCancelled else { return }

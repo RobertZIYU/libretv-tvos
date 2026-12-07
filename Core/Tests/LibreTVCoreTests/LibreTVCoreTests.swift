@@ -219,3 +219,94 @@ import Testing
         #expect(VideoResolution.height(fromTransportStream: Data(packet)) == 1080)
     }
 }
+
+@Suite struct HLSDownloadPlanTests {
+    let base = URL(string: "https://cdn.example.com/v/1/index.m3u8")!
+
+    @Test func mapsEveryResourceToALocalFile() {
+        let playlist = """
+        #EXTM3U
+        #EXT-X-TARGETDURATION:6
+        #EXT-X-KEY:METHOD=AES-128,URI="key.key",IV=0x1
+        #EXTINF:6.0,
+        seg-1.ts
+        #EXTINF:6.0,
+        https://other.example.com/seg-2.png
+        #EXT-X-BYTERANGE:100@0
+        #EXTINF:2.0,
+        all.ts
+        #EXT-X-BYTERANGE:100@100
+        #EXTINF:2.0,
+        all.ts
+        #EXT-X-ENDLIST
+        """
+        let plan = HLSDownloadPlan(mediaPlaylist: playlist, baseURL: base)
+        #expect(plan.resources.map(\.file) == ["key1.bin", "s00001.ts", "s00002.ts", "s00003.ts"])
+        #expect(plan.resources.map(\.url) == [
+            "https://cdn.example.com/v/1/key.key", "https://cdn.example.com/v/1/seg-1.ts",
+            "https://other.example.com/seg-2.png", "https://cdn.example.com/v/1/all.ts",
+        ])
+        #expect(plan.playlist.contains("#EXT-X-KEY:METHOD=AES-128,URI=\"key1.bin\",IV=0x1"))
+        // A byte-range resource is fetched once and both ranges point into the same file.
+        #expect(plan.playlist.components(separatedBy: "s00003.ts").count == 3)
+        #expect(!plan.playlist.contains("cdn.example.com"))
+    }
+
+    @Test func picksTheHighestBandwidthVariant() {
+        let master = """
+        #EXTM3U
+        #EXT-X-STREAM-INF:AVERAGE-BANDWIDTH=9000000,BANDWIDTH=800000,RESOLUTION=640x360
+        low/index.m3u8
+        #EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080
+        high/index.m3u8
+        """
+        #expect(HLSDownloadPlan.bestVariant(masterPlaylist: master, baseURL: base)?.absoluteString == "https://cdn.example.com/v/1/high/index.m3u8")
+    }
+}
+
+@Suite struct DoubanCatalogTests {
+    private func params(_ query: DoubanBrowseQuery) -> [String: String] {
+        let items = URLComponents(url: query.url(start: 0, count: 30)!, resolvingAgainstBaseURL: false)!.queryItems!
+        return Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value ?? "") })
+    }
+
+    @Test func unsetGenreFallsBackToTheChannelTag() {
+        // An empty tags param makes Douban return its 8-item homepage feed instead of the channel.
+        #expect(params(DoubanBrowseQuery(channel: "tv"))["tags"] == "电视剧")
+        var query = DoubanBrowseQuery(channel: "tv", sort: .hot)
+        query[.genre] = "悬疑"
+        query[.region] = "韩国"
+        let p = params(query)
+        #expect(p["tags"] == "悬疑,韩国")
+        #expect(p["selected_categories"] == #"{"地区":"韩国","形式":"电视剧","类型":"悬疑"}"#)
+        #expect(p["sort"] == "U")
+    }
+
+    @Test func qualityMatchingNeedsTheSameTitleAndCloseYear() {
+        let hit = { (name: String, year: String?) in SearchHit(sourceName: "s", sourceURL: "u", vodId: name + (year ?? ""), name: name, year: year) }
+        let hits = [hit("沙丘2", "2024"), hit("沙丘 2", "2025"), hit("沙丘2", "2021"), hit("沙丘2解说", "2024"), hit("沙丘2", nil)]
+        #expect(QualityMatching.hits(hits, matching: "沙丘2", year: "2024").map(\.vodId) == ["沙丘22024", "沙丘 22025", "沙丘2"])
+    }
+}
+
+@Suite struct HomeShelfTests {
+    private func items(_ prefix: String, _ count: Int) -> [DoubanItem] {
+        (0..<count).map { DoubanItem(id: "\(prefix)\($0)", title: "\(prefix)\($0)", cover: "", rating: nil, isTV: false) }
+    }
+
+    @Test func mixSwapsAboutAThirdForDeeperTitlesWithoutDuplicates() {
+        var generator = SystemRandomNumberGenerator()
+        let top = items("t", 24)
+        // A deeper page can repeat titles already on top; those must not appear twice.
+        let mixed = HomeShelf.mix(top: top, deeper: items("d", 24) + Array(top.prefix(5)), using: &generator)
+        #expect(mixed.count == 24)
+        #expect(Set(mixed.map(\.id)).count == 24)
+        #expect(mixed.filter { $0.id.hasPrefix("d") }.count == 8)
+        #expect(HomeShelf.mix(top: top, deeper: [], using: &generator).count == 24)
+    }
+
+    @Test func extraShelvesHaveUniqueNames() {
+        let names = (HomeShelf.core + HomeShelf.extra).map(\.name)
+        #expect(Set(names).count == names.count)
+    }
+}

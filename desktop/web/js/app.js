@@ -12,6 +12,7 @@ import { emptyState, h } from './ui.js';
 
 route('home', renderHome);
 route('search', renderSearch);
+route('browse', renderSearch); // links from before 分类 moved into 搜索
 route('history', renderHistory);
 route('favorites', renderFavorites);
 route('settings', renderSettings);

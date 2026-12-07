@@ -44,6 +44,26 @@ export const SHELF_LINKS = {
   '纪录片': { c: 'doc', sort: 'U' },
 };
 
+/** Home rows added below the classic ones as the page scrolls; mirrors HomeShelf.extra in the Apple apps. */
+export const EXTRA_SHELVES = [
+  ['高分科幻', { c: 'movie', sort: 'S', genre: '科幻' }], ['悬疑电影', { c: 'movie', sort: 'U', genre: '悬疑' }],
+  ['动作大片', { c: 'movie', sort: 'U', genre: '动作' }], ['喜剧电影', { c: 'movie', sort: 'U', genre: '喜剧' }],
+  ['爱情电影', { c: 'movie', sort: 'U', genre: '爱情' }], ['犯罪电影', { c: 'movie', sort: 'S', genre: '犯罪' }],
+  ['恐怖电影', { c: 'movie', sort: 'U', genre: '恐怖' }], ['战争电影', { c: 'movie', sort: 'S', genre: '战争' }],
+  ['动画电影', { c: 'movie', sort: 'S', genre: '动画' }], ['华语电影', { c: 'movie', sort: 'U', region: '华语' }],
+  ['欧美电影', { c: 'movie', sort: 'U', region: '欧美' }], ['韩国电影', { c: 'movie', sort: 'U', region: '韩国' }],
+  ['日本电影', { c: 'movie', sort: 'U', region: '日本' }], ['港片经典', { c: 'movie', sort: 'S', region: '中国香港' }],
+  ['2026 新片', { c: 'movie', sort: 'U', year: '2026' }], ['2025 好片', { c: 'movie', sort: 'S', year: '2025' }],
+  ['90 年代经典', { c: 'movie', sort: 'S', year: '90年代' }], ['悬疑剧', { c: 'tv', sort: 'U', genre: '悬疑' }],
+  ['古装剧', { c: 'tv', sort: 'U', genre: '古装' }], ['高分剧集', { c: 'tv', sort: 'S' }],
+  ['日剧', { c: 'tv', sort: 'U', region: '日本' }], ['英剧', { c: 'tv', sort: 'U', region: '英国' }],
+  ['港剧', { c: 'tv', sort: 'U', region: '中国香港' }], ['台剧', { c: 'tv', sort: 'U', region: '中国台湾' }],
+  ['泰剧', { c: 'tv', sort: 'U', region: '泰国' }], ['Netflix 剧集', { c: 'tv', sort: 'U', platform: 'Netflix' }],
+  ['HBO 剧集', { c: 'tv', sort: 'S', platform: 'HBO' }], ['真人秀', { c: 'show', sort: 'U', genre: '真人秀' }],
+  ['脱口秀', { c: 'show', sort: 'U', genre: '脱口秀' }], ['国产动画', { c: 'anime', sort: 'U', region: '中国大陆' }],
+  ['高分动画', { c: 'anime', sort: 'S' }], ['高分纪录片', { c: 'doc', sort: 'S' }],
+];
+
 /** One page of results: {items: [{id, title, cover, rating, year}], total}. */
 export async function browse({ c, genre, region, year, platform, sort }, start, count = 30) {
   const channel = CHANNELS[c] || CHANNELS.movie;

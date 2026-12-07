@@ -6,6 +6,16 @@ public struct DoubanItem: Codable, Hashable, Identifiable, Sendable {
     public var cover: String
     public var rating: String?
     public var isTV: Bool
+    public var year: String?
+
+    public init(id: String, title: String, cover: String, rating: String?, isTV: Bool, year: String? = nil) {
+        self.id = id
+        self.title = title
+        self.cover = cover
+        self.rating = rating
+        self.isTV = isTV
+        self.year = year
+    }
 }
 
 public struct DoubanCategory: Hashable, Identifiable, Sendable {
@@ -38,7 +48,7 @@ public struct DoubanCategory: Hashable, Identifiable, Sendable {
 /// Douban recommendations, called directly like LibreTV's server does (browser UA + douban Referer).
 public struct DoubanClient: Sendable {
     public static let referer = "https://movie.douban.com/"
-    private let http: HTTPClient
+    let http: HTTPClient
 
     public init(http: HTTPClient = HTTPClient()) {
         self.http = http

@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Sizes that differ between a 10-foot TV screen and a phone held in the hand.
 enum Layout {
@@ -16,20 +19,25 @@ enum Layout {
     static let sourceMinWidth: CGFloat = 220
     static let emptyIconSize: CGFloat = 90
     static let emptyTopPadding: CGFloat = 200
+    static let isPad = false
     #else
-    static let margin: CGFloat = 16
-    static let sectionSpacing: CGFloat = 28
-    static let posterWidth: CGFloat = 112
-    static let relatedPosterWidth: CGFloat = 112
-    static let shelfSpacing: CGFloat = 12
+    /// iPad gets roomier sizes; split-screen iPad windows still fit because grids are adaptive.
+    static let isPad = UIDevice.current.userInterfaceIdiom == .pad
+    static let margin: CGFloat = isPad ? 28 : 16
+    static let sectionSpacing: CGFloat = isPad ? 36 : 28
+    static let posterWidth: CGFloat = isPad ? 150 : 112
+    static let relatedPosterWidth: CGFloat = isPad ? 150 : 112
+    static let shelfSpacing: CGFloat = isPad ? 18 : 12
     static let shelfVerticalPadding: CGFloat = 4
-    static let gridColumn = GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 12, alignment: .top)
-    static let gridRowSpacing: CGFloat = 20
-    static let posterCorner: CGFloat = 8
-    static let episodeMinWidth: CGFloat = 76
-    static let sourceMinWidth: CGFloat = 120
-    static let emptyIconSize: CGFloat = 54
-    static let emptyTopPadding: CGFloat = 120
+    static let gridColumn = isPad
+        ? GridItem(.adaptive(minimum: 140, maximum: 190), spacing: 20, alignment: .top)
+        : GridItem(.adaptive(minimum: 104, maximum: 160), spacing: 12, alignment: .top)
+    static let gridRowSpacing: CGFloat = isPad ? 28 : 20
+    static let posterCorner: CGFloat = isPad ? 10 : 8
+    static let episodeMinWidth: CGFloat = isPad ? 96 : 76
+    static let sourceMinWidth: CGFloat = isPad ? 160 : 120
+    static let emptyIconSize: CGFloat = isPad ? 64 : 54
+    static let emptyTopPadding: CGFloat = isPad ? 160 : 120
     #endif
 }
 
@@ -45,6 +53,18 @@ extension View {
         } else {
             buttonStyle(.bordered)
         }
+        #endif
+    }
+}
+
+extension View {
+    /// Touch buttons in a row share the width evenly; tvOS buttons size to their label.
+    @ViewBuilder
+    func touchFill() -> some View {
+        #if os(tvOS)
+        self
+        #else
+        frame(maxWidth: .infinity)
         #endif
     }
 }

@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Builds, signs and installs LibreTV on the first paired Apple TV (tv) or iPhone/iPad (iphone).
+# Builds, signs and installs LibreTV on the first paired Apple TV (tv), iPhone (iphone) or iPad (ipad).
 # Re-run it when a free-team install expires (7 days).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -8,8 +8,9 @@ DERIVED=build/DerivedData
 
 case "${1:-}" in
   tv) MATCH='AppleTV'; SCHEME=LibreTV; PRODUCTS=Debug-appletvos; NAME="Apple TV" ;;
-  iphone) MATCH='iPhone|iPad'; SCHEME=LibreTV-iOS; PRODUCTS=Debug-iphoneos; NAME="iPhone" ;;
-  *) echo "Usage: $0 tv|iphone"; exit 2 ;;
+  iphone) MATCH='iPhone'; SCHEME=LibreTV-iOS; PRODUCTS=Debug-iphoneos; NAME="iPhone" ;;
+  ipad) MATCH='iPad'; SCHEME=LibreTV-iOS; PRODUCTS=Debug-iphoneos; NAME="iPad" ;;
+  *) echo "Usage: $0 tv|iphone|ipad"; exit 2 ;;
 esac
 
 DEVICE=$(xcrun devicectl list devices 2>/dev/null | awk -v m="$MATCH" '$0 ~ m && /physical/ {for (i=1;i<=NF;i++) if ($i ~ /^[0-9A-F]{8}-[0-9A-F]{16}$/) print $i}' | head -1)

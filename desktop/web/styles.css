@@ -365,3 +365,5 @@ body.modal-open { overflow: hidden; }
 .text-input:focus { outline: none; border-color: rgba(255, 255, 255, 0.4); }
 .sync-error { margin: 10px 0 0; color: #ffb454; font-size: 13px; }
 .sync-error:empty { display: none; }
+.btn.hd-toggle.active { background: var(--text); color: #000; font-weight: 600; }
+.home-more .grid { padding: 14px var(--pad) 0; }

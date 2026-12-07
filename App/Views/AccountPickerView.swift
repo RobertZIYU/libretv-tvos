@@ -13,13 +13,13 @@ struct AccountPickerView: View {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 56) {
                     ForEach(sync.accounts, id: \.self) { name in
-                        ProfileTile(title: name, symbol: nil, color: Self.color(for: name)) { sync.choose(name) }
+                        ProfileTile(title: name, avatar: ProfileAvatar(name: name)) { sync.choose(name) }
                             .contextMenu {
                                 Button("从这台设备移除", role: .destructive) { Task { await sync.remove(name) } }
                             }
                     }
-                    ProfileTile(title: "添加账号", symbol: "plus", color: Color(white: 0.22)) { addingAccount = true }
-                    ProfileTile(title: "访客", symbol: "person.fill", color: Color(white: 0.32)) { sync.choose(nil) }
+                    ProfileTile(title: "添加账号", avatar: ProfileAvatar(name: nil, symbol: "plus", color: Color(white: 0.22))) { addingAccount = true }
+                    ProfileTile(title: "访客", avatar: ProfileAvatar(name: nil)) { sync.choose(nil) }
                     }
                     .padding(.horizontal, 80)
                     .padding(.vertical, 40)
@@ -60,26 +60,37 @@ struct AccountPickerView: View {
     }
 }
 
+/// A round avatar: the name's first letter on its color, or a symbol (the guest's by default when there's no name).
+struct ProfileAvatar: View {
+    let name: String?
+    var symbol: String?
+    var color: Color?
+    var size: CGFloat = 220
+
+    var body: some View {
+        Circle()
+            .fill((color ?? name.map(AccountPickerView.color) ?? Color(white: 0.32)).gradient)
+            .frame(width: size, height: size)
+            .overlay {
+                if let name, symbol == nil {
+                    Text(name.prefix(1).uppercased()).font(.system(size: size * 0.45, weight: .bold))
+                } else {
+                    Image(systemName: symbol ?? "person.fill").font(.system(size: size * 0.36, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.white)
+    }
+}
+
 private struct ProfileTile: View {
     let title: String
-    let symbol: String?
-    let color: Color
+    let avatar: ProfileAvatar
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             VStack(spacing: 24) {
-                Circle()
-                    .fill(color.gradient)
-                    .frame(width: 220, height: 220)
-                    .overlay {
-                        if let symbol {
-                            Image(systemName: symbol).font(.system(size: 80, weight: .semibold))
-                        } else {
-                            Text(title.prefix(1).uppercased()).font(.system(size: 100, weight: .bold))
-                        }
-                    }
-                    .foregroundStyle(.white)
+                avatar
                     .modifier(ProfileFocusEffect())
                 Text(title).font(.headline).lineLimit(1).frame(maxWidth: 260)
             }

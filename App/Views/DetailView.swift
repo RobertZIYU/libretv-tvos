@@ -18,6 +18,7 @@ struct DetailView: View {
     @State private var userPicked = false
     @State private var showUnplayable = false
     @State private var searchedForMore = false
+    @State private var showDownloads = false
 
     private var title: String { detail?.title ?? selected?.name ?? request.title }
     /// This title's history entry, from whichever source it was watched; resuming works on any source.
@@ -76,6 +77,7 @@ struct DetailView: View {
         }
     }
 
+    @ViewBuilder
     private var header: some View {
         #if os(tvOS)
         HStack(alignment: .top, spacing: 60) {
@@ -87,14 +89,25 @@ struct DetailView: View {
             }
         }
         #else
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(alignment: .top, spacing: 16) {
-                poster.frame(width: 120)
-                VStack(alignment: .leading, spacing: 8) { info }
-                    .font(.subheadline)
+        if Layout.isPad {
+            HStack(alignment: .top, spacing: 28) {
+                poster.frame(width: 220)
+                VStack(alignment: .leading, spacing: 12) {
+                    info
+                    actionButtons.frame(maxWidth: 520).padding(.top, 8)
+                    loadErrorLabel
+                }
             }
-            actionButtons
-            loadErrorLabel
+        } else {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(alignment: .top, spacing: 16) {
+                    poster.frame(width: 120)
+                    VStack(alignment: .leading, spacing: 8) { info }
+                        .font(.subheadline)
+                }
+                actionButtons
+                loadErrorLabel
+            }
         }
         #endif
     }
@@ -113,52 +126,104 @@ struct DetailView: View {
 
     private var actionButtons: some View {
         #if os(tvOS)
-        let layout = AnyLayout(HStackLayout(spacing: 30))
+        HStack(spacing: 30) {
+            playButton
+            favoriteButton
+            findMoreButton
+        }
         #else
-        let layout = AnyLayout(HStackLayout(spacing: 10))
+        VStack(spacing: 10) {
+            playButton.frame(maxWidth: .infinity)
+            HStack(spacing: 10) {
+                favoriteButton
+                downloadButton
+                findMoreButton
+            }
+        }
+        .sheet(isPresented: $showDownloads) {
+            if let selected, let episodes = detail?.episodes {
+                DownloadPickerSheet(hit: selected, title: title, pic: detail?.cover ?? selected.pic ?? request.pic, episodes: episodes)
+                    .environment(app)
+            }
+        }
         #endif
-        return layout {
-            if let episodes = detail?.episodes, !episodes.isEmpty {
-                if let record, episodes.indices.contains(record.episodeIndex) {
-                    Button {
-                        play(index: record.episodeIndex, resume: record.position)
-                    } label: {
-                        Label("继续 \(record.episodeName) \(Self.clock(record.position))", systemImage: "play.fill")
-                            .lineLimit(1)
-                    }
-                    .touchButtonStyle(prominent: true)
-                } else {
-                    Button { play(index: 0, resume: 0) } label: {
-                        Label(episodes.count > 1 ? "播放 \(episodes[0].name)" : "播放", systemImage: "play.fill")
-                            .lineLimit(1)
-                    }
-                    .touchButtonStyle(prominent: true)
-                }
-            } else if isLoading {
-                ProgressView()
-            }
-            if let selected {
-                Button {
-                    app.toggleFavorite(selected)
-                } label: {
-                    Label(app.isFavorite(selected) ? "已收藏" : "收藏", systemImage: app.isFavorite(selected) ? "heart.fill" : "heart")
-                        .lineLimit(1)
-                }
-                .touchButtonStyle()
-            }
+    }
+
+    @ViewBuilder
+    private var playButton: some View {
+        if let episodes = detail?.episodes, !episodes.isEmpty {
+            let resuming = record.flatMap { episodes.indices.contains($0.episodeIndex) ? $0 : nil }
             Button {
-                Task { await findMoreSources() }
+                if let resuming { play(index: resuming.episodeIndex, resume: resuming.position) } else { play(index: 0, resume: 0) }
             } label: {
+                Group {
+                    if let resuming {
+                        Label("继续 \(resuming.episodeName) \(Self.clock(resuming.position))", systemImage: "play.fill")
+                    } else {
+                        Label(episodes.count > 1 ? "播放 \(episodes[0].name)" : "播放", systemImage: "play.fill")
+                    }
+                }
+                .lineLimit(1)
+                .touchFill()
+            }
+            .touchButtonStyle(prominent: true)
+        } else if isLoading {
+            ProgressView()
+        }
+    }
+
+    @ViewBuilder
+    private var favoriteButton: some View {
+        if let selected {
+            Button {
+                app.toggleFavorite(selected)
+            } label: {
+                Label(app.isFavorite(selected) ? "已收藏" : "收藏", systemImage: app.isFavorite(selected) ? "heart.fill" : "heart")
+                    .lineLimit(1)
+                    .touchFill()
+            }
+            .touchButtonStyle()
+        }
+    }
+
+    private var findMoreButton: some View {
+        Button {
+            Task { await findMoreSources() }
+        } label: {
+            Group {
                 if isFindingSources {
                     ProgressView()
                 } else {
                     Label(Self.findMoreTitle, systemImage: "arrow.triangle.2.circlepath").lineLimit(1)
                 }
             }
-            .touchButtonStyle()
-            .disabled(isFindingSources)
+            .touchFill()
         }
+        .touchButtonStyle()
+        .disabled(isFindingSources)
     }
+
+    #if os(iOS)
+    private var downloadButton: some View {
+        Button {
+            showDownloads = true
+        } label: {
+            Label("下载", systemImage: "arrow.down.circle").lineLimit(1).touchFill()
+        }
+        .touchButtonStyle()
+        .disabled(selected == nil || detail?.episodes.isEmpty != false)
+    }
+
+    /// Episode index → symbol for ones downloaded (or downloading) from the selected source.
+    private var downloadMarks: [Int: String] {
+        guard let selected else { return [:] }
+        var marks: [Int: String] = [:]
+        for item in DownloadStore.shared.items where item.hit.id == selected.id {
+            marks[item.episodeIndex] = item.isDone ? "arrow.down.circle.fill" : "arrow.down.circle"
+        }
+        return marks
+    }
+    #endif
 
     #if os(tvOS)
     private static let findMoreTitle = "查找更多来源"
@@ -282,7 +347,7 @@ struct DetailView: View {
         if let episodes = detail?.episodes, episodes.count > 1 {
             VStack(alignment: .leading, spacing: Layout.shelfVerticalPadding * 2) {
                 Text("选集（\(episodes.count)）").font(.title3.bold())
-                EpisodeGrid(episodes: episodes, current: record?.episodeIndex) { index in
+                EpisodeGrid(episodes: episodes, current: record?.episodeIndex, marks: episodeMarks) { index in
                     let resume = record?.episodeIndex == index ? record?.position ?? 0 : 0
                     play(index: index, resume: resume)
                 }
@@ -313,8 +378,23 @@ struct DetailView: View {
         }
     }
 
+    private var episodeMarks: [Int: String] {
+        #if os(iOS)
+        downloadMarks
+        #else
+        [:]
+        #endif
+    }
+
     private func play(index: Int, resume: Double) {
         guard let selected, let episodes = detail?.episodes, episodes.indices.contains(index) else { return }
+        #if os(iOS)
+        // A downloaded episode plays from the phone: no data used, and it works offline.
+        if let item = DownloadStore.shared.item(for: selected, episode: index), item.isDone {
+            Task { app.nowPlaying = try? await DownloadStore.shared.playbackRequest(for: item, resumePosition: resume) }
+            return
+        }
+        #endif
         app.nowPlaying = PlaybackRequest(
             hit: selected,
             title: title,
@@ -355,17 +435,21 @@ struct DetailView: View {
 struct EpisodeGrid: View {
     let episodes: [Episode]
     let current: Int?
+    /// Optional symbol per episode index, e.g. downloaded ones.
+    var marks: [Int: String] = [:]
     let select: (Int) -> Void
 
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.episodeMinWidth), spacing: Layout.shelfSpacing / 2)], spacing: Layout.shelfSpacing / 2) {
             ForEach(Array(episodes.enumerated()), id: \.offset) { index, episode in
                 Button { select(index) } label: {
-                    Text(episode.name)
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity)
-                        .fontWeight(index == current ? .bold : .regular)
-                        .foregroundStyle(index == current ? Color.accentColor : .primary)
+                    HStack(spacing: 4) {
+                        Text(episode.name).lineLimit(1)
+                        if let mark = marks[index] { Image(systemName: mark).font(.caption2) }
+                    }
+                    .frame(maxWidth: .infinity)
+                    .fontWeight(index == current ? .bold : .regular)
+                    .foregroundStyle(index == current ? Color.accentColor : .primary)
                 }
                 .touchButtonStyle()
             }

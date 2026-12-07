@@ -1,18 +1,25 @@
 // 片库 panel (shown on the search page when there's no query): a channel (电影/剧集/综艺/动画/纪录片)
-// with 类型/地区/年代/平台 filters and sorting, as an endless poster grid.
+// with 类型/地区/年代/平台 filters and sorting, as an endless poster grid. The 高清 toggle keeps only titles
+// a source has in 1080P or better.
 import { browse, CHANNELS, filterRows, SORTS } from '../catalog.js';
+import { qualityLabel } from '../probe.js';
+import { heightOf, isHighDefinition, knownHeight, saveQuality } from '../quality.js';
 import { navigate } from '../router.js';
+import { searchableSources } from '../sources.js';
 import { emptyState, grid, h, icon } from '../ui.js';
 import { doubanCard } from './home.js';
 
 const PAGE = 30;
-export const BROWSE_KEYS = ['c', 'genre', 'region', 'year', 'platform', 'sort', 'title'];
+const HD_CONCURRENCY = 6;
+export const BROWSE_KEYS = ['c', 'hd', 'genre', 'region', 'year', 'platform', 'sort', 'title'];
 
 /** Returns {element, cleanup}. Filter changes replace the history entry, so Back leaves the page. */
 export function browsePanel(params) {
   const c = CHANNELS[params.c] ? params.c : 'movie';
+  const hd = params.hd === '1';
   const state = { c, sort: params.sort || 'T' };
   for (const k of BROWSE_KEYS) if (params[k] && !state[k]) state[k] = params[k];
+  const query = state;
   const go = (patch) => {
     const next = { ...state, ...patch };
     for (const k of Object.keys(next)) if (!next[k]) delete next[k];
@@ -47,9 +54,14 @@ export function browsePanel(params) {
   const element = h('section', { class: 'browse' },
     params.title ? h('h1', { class: 'browse-title' }, params.title) : null,
     h('div', { class: 'browse-bar' },
+      // Switching channels keeps 高清 and the sort; other filters differ per channel.
       h('div', { class: 'segmented' }, Object.entries(CHANNELS).map(([key, ch]) =>
-        h('button', { class: key === c ? 'active' : '', type: 'button', onclick: () => navigate('search', { c: key }, { replace: true }) }, ch.name))),
+        h('button', { class: key === c ? 'active' : '', type: 'button', onclick: () => navigate('search', { c: key, ...(hd ? { hd: '1' } : {}), sort: state.sort }, { replace: true }) }, ch.name))),
       h('span', { class: 'p-flex' }),
+      h('button', {
+        class: `btn secondary small hd-toggle${hd ? ' active' : ''}`, type: 'button', 'aria-pressed': String(hd),
+        title: '只看有 1080P 及以上片源的影片', onclick: () => go({ hd: hd ? '' : '1' }),
+      }, '高清 1080P+'),
       h('div', { class: 'sort-links' }, SORTS.map(([value, text]) =>
         h('button', { class: state.sort === value ? 'active' : '', type: 'button', onclick: () => go({ sort: value }) }, text))),
       toggle),
@@ -63,24 +75,73 @@ export function browsePanel(params) {
   let loading = false;
   let failed = false;
   let stopped = false;
+  let checked = 0;
+  let shown = 0;
   const seen = new Set();
   const cards = grid([]);
+  const abort = new AbortController();
+
+  const badgeFor = (height) => (height && isHighDefinition(height) ? qualityLabel(height) : null);
+
+  function paintHDStatus() {
+    if (!hd) return;
+    const found = `已检查 ${checked} 部，${shown} 部有 1080P 及以上的片源`;
+    status.textContent = !searchableSources().length ? '需要先在设置里启用点播源。'
+      : loading ? `正在检测画质… ${found}` : checked ? `${found}。4K 会标在海报上。` : '只显示你的点播源里有 1080P 及以上片源的影片，4K 会标在海报上。';
+  }
+
+  /** Checks titles a few at a time and shows each 1080P one as soon as it's confirmed. */
+  async function keepHighDefinition(candidates) {
+    let added = 0;
+    const queue = [...candidates];
+    const worker = async () => {
+      while (queue.length && !stopped) {
+        const item = queue.shift();
+        const height = await heightOf(item, abort.signal);
+        if (stopped) return;
+        checked += 1;
+        if (isHighDefinition(height)) {
+          if (!cards.isConnected) results.replaceChildren(cards);
+          cards.append(doubanCard(item, badgeFor(height)));
+          shown += 1;
+          added += 1;
+        }
+        paintHDStatus();
+      }
+    };
+    await Promise.all(Array.from({ length: HD_CONCURRENCY }, worker));
+    saveQuality();
+    return added;
+  }
 
   async function more() {
     if (loading || failed || stopped || start >= total) return;
     loading = true;
     paintFooter();
+    paintHDStatus();
     try {
-      const page = await browse(state, start, PAGE);
-      if (stopped) return;
-      // Douban sometimes returns a few short of a full page mid-list; only an empty page means the end.
-      total = page.fetched === 0 ? start : page.total || Infinity;
-      start += PAGE;
-      const fresh = page.items.filter((x) => !seen.has(x.id) && seen.add(x.id));
-      if (!cards.isConnected) results.replaceChildren(cards);
-      cards.append(...fresh.map(doubanCard));
-      status.textContent = '';
-      if (!seen.size && start >= total) results.replaceChildren(emptyState('search', '没有符合条件的影片', '换个筛选条件试试。'));
+      let added = 0;
+      // 高清 keeps going (up to three pages) until a dozen new titles turned up.
+      for (let round = 0; round < (hd ? 3 : 1) && start < total && !stopped; round += 1) {
+        const page = await browse(query, start, PAGE);
+        if (stopped) return;
+        // Douban sometimes returns a few short of a full page mid-list; only an empty page means the end.
+        total = page.fetched === 0 ? start : page.total || Infinity;
+        start += PAGE;
+        const fresh = page.items.filter((x) => !seen.has(x.id) && seen.add(x.id));
+        if (hd) {
+          added += await keepHighDefinition(fresh);
+          if (added >= 12) break;
+        } else {
+          if (!cards.isConnected) results.replaceChildren(cards);
+          cards.append(...fresh.map((item) => doubanCard(item, badgeFor(knownHeight(item)))));
+          shown += fresh.length;
+          status.textContent = '';
+        }
+      }
+      if (!shown && start >= total) {
+        results.replaceChildren(hd ? emptyState('search', '没有找到 1080P 片源', '你的点播源里暂时没有这类影片的高清版本，换个频道或筛选试试。') : emptyState('search', '没有符合条件的影片', '换个筛选条件试试。'));
+      }
     } catch {
       failed = true;
       status.replaceChildren(h('span', {}, '加载失败（豆瓣可能限流了）'), ' ',
@@ -88,18 +149,23 @@ export function browsePanel(params) {
     } finally {
       loading = false;
       paintFooter();
+      paintHDStatus();
     }
-    // Keep filling while the sentinel is still on screen.
-    if (!failed && !stopped && start < total && sentinel.getBoundingClientRect().top < innerHeight + 600) more();
+    // Keep filling while the sentinel is still on screen; 高清 waits to be asked, each title costs several requests.
+    if (!hd && !failed && !stopped && start < total && sentinel.getBoundingClientRect().top < innerHeight + 600) more();
   }
 
   // Placeholder posters while a page loads; a quiet end marker when Douban has no more.
   function paintFooter() {
-    if (loading) {
+    if (loading && hd) {
+      footer.replaceChildren(h('p', { class: 'loading-more' }, h('span', { class: 'spinner' }), '正在检测画质…'));
+    } else if (loading) {
       const skeletons = Array.from({ length: start ? 6 : 12 }, () => h('div', { class: 'card skeleton' }, h('div', { class: 'poster-art' }), h('span', { class: 'card-title' }, '\u00a0')));
       footer.replaceChildren(grid(skeletons), start ? h('p', { class: 'loading-more' }, h('span', { class: 'spinner' }), '正在加载更多…') : '');
-    } else if (!failed && start >= total && seen.size) {
-      footer.replaceChildren(h('p', { class: 'end-marker' }, `已经到底了 · 共 ${seen.size} 部`));
+    } else if (!failed && start >= total && shown) {
+      footer.replaceChildren(h('p', { class: 'end-marker' }, `已经到底了 · 共 ${shown} 部`));
+    } else if (hd && !failed && start < total) {
+      footer.replaceChildren(h('p', { class: 'end-marker' }, h('button', { class: 'btn secondary', type: 'button', onclick: () => more() }, '继续查找更多高清影片')));
     } else footer.replaceChildren();
   }
 
@@ -110,5 +176,5 @@ export function browsePanel(params) {
     const row = chip.parentElement;
     row.scrollLeft = chip.offsetLeft - row.clientWidth / 2;
   }));
-  return { element, cleanup: () => { stopped = true; observer.disconnect(); } };
+  return { element, cleanup: () => { stopped = true; abort.abort(); observer.disconnect(); } };
 }

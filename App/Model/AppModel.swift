@@ -77,6 +77,7 @@ final class AppModel {
 
     let cms = CMSClient()
     let douban = DoubanClient()
+    let quality = QualityIndex()
     let importer = LibreTVServerImporter()
     let sync: SyncService
     /// Set while merging a sync result, so applying it doesn't schedule another sync.
