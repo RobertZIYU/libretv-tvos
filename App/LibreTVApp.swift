@@ -1,9 +1,15 @@
+import AVFoundation
 import LibreTVCore
 import SwiftUI
 
 @main
 struct LibreTVApp: App {
     @State private var app = AppModel()
+
+    init() {
+        // Sound even with the ring/silent switch off, and keeps playing in Picture in Picture.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -26,19 +32,40 @@ struct DetailRequest: Hashable {
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         @Bindable var app = app
+        Group {
+            if app.sync.isPickingAccount {
+                AccountPickerView()
+            } else {
+                tabs
+            }
+        }
+        .fullScreenCover(item: $app.nowPlaying) { request in
+            PlayerScreen(request: request)
+                .environment(app)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .inactive { Task { await app.sync.syncNow() } }
+        }
+        .task {
+            // Picks up progress made on another device while this one stays open.
+            while !Task.isCancelled {
+                await app.sync.syncNow()
+                try? await Task.sleep(for: .seconds(120))
+            }
+        }
+    }
+
+    private var tabs: some View {
         TabView {
             Tab("首页", systemImage: "house") { RoutedStack { HomeView() } }
             Tab("搜索", systemImage: "magnifyingglass") { RoutedStack { SearchView() } }
             Tab("历史", systemImage: "clock") { RoutedStack { HistoryView() } }
             Tab("收藏", systemImage: "heart") { RoutedStack { FavoritesView() } }
             Tab("设置", systemImage: "gearshape") { RoutedStack { SettingsView() } }
-        }
-        .fullScreenCover(item: $app.nowPlaying) { request in
-            PlayerScreen(request: request)
-                .environment(app)
         }
     }
 }

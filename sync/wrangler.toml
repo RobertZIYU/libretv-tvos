@@ -1,0 +1,8 @@
+name = "libretv-sync"
+main = "src/worker.js"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "libretv-sync"
+database_id = "85180ff0-621e-40fa-9240-538083938f66"

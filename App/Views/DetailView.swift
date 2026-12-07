@@ -25,7 +25,7 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 50) {
+            VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
                 header
                 if hits.count > 1 || !unplayableHits.isEmpty { sourcePicker }
                 episodesSection
@@ -38,9 +38,12 @@ struct DetailView: View {
                 }
                 RelatedShelves(title: request.title, year: selected?.year ?? request.hits.first?.year)
             }
-            .padding(.horizontal, 80)
-            .padding(.vertical, 40)
+            .padding(.horizontal, Layout.margin)
+            .padding(.vertical, Layout.sectionSpacing * 0.8)
         }
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(.inline)
+        #endif
         .task {
             guard hits.isEmpty else { return }
             hits = request.hits
@@ -53,22 +56,47 @@ struct DetailView: View {
 
     // MARK: Header
 
+    private var poster: some View {
+        PosterImage(url: detail?.cover ?? selected?.pic ?? request.pic, title: title)
+            .clipShape(RoundedRectangle(cornerRadius: Layout.posterCorner * 1.3))
+    }
+
+    @ViewBuilder
+    private var info: some View {
+        Text(title).font(.title.bold()).lineLimit(2)
+        Text(metaLine).foregroundStyle(.secondary)
+        if let director = detail?.director { infoRow("导演", director) }
+        if let actor = detail?.actor { infoRow("主演", actor) }
+    }
+
+    @ViewBuilder
+    private var loadErrorLabel: some View {
+        if let loadError {
+            Label(loadError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+        }
+    }
+
     private var header: some View {
+        #if os(tvOS)
         HStack(alignment: .top, spacing: 60) {
-            PosterImage(url: detail?.cover ?? selected?.pic ?? request.pic, title: title)
-                .frame(width: 360)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
+            poster.frame(width: 360)
             VStack(alignment: .leading, spacing: 24) {
-                Text(title).font(.title.bold()).lineLimit(2)
-                Text(metaLine).foregroundStyle(.secondary)
-                if let director = detail?.director { infoRow("导演", director) }
-                if let actor = detail?.actor { infoRow("主演", actor) }
+                info
                 actionButtons.padding(.top, 20)
-                if let loadError {
-                    Label(loadError, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                }
+                loadErrorLabel
             }
         }
+        #else
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(alignment: .top, spacing: 16) {
+                poster.frame(width: 120)
+                VStack(alignment: .leading, spacing: 8) { info }
+                    .font(.subheadline)
+            }
+            actionButtons
+            loadErrorLabel
+        }
+        #endif
     }
 
     private var metaLine: String {
@@ -84,18 +112,27 @@ struct DetailView: View {
     }
 
     private var actionButtons: some View {
-        HStack(spacing: 30) {
+        #if os(tvOS)
+        let layout = AnyLayout(HStackLayout(spacing: 30))
+        #else
+        let layout = AnyLayout(HStackLayout(spacing: 10))
+        #endif
+        return layout {
             if let episodes = detail?.episodes, !episodes.isEmpty {
                 if let record, episodes.indices.contains(record.episodeIndex) {
                     Button {
                         play(index: record.episodeIndex, resume: record.position)
                     } label: {
                         Label("继续 \(record.episodeName) \(Self.clock(record.position))", systemImage: "play.fill")
+                            .lineLimit(1)
                     }
+                    .touchButtonStyle(prominent: true)
                 } else {
                     Button { play(index: 0, resume: 0) } label: {
                         Label(episodes.count > 1 ? "播放 \(episodes[0].name)" : "播放", systemImage: "play.fill")
+                            .lineLimit(1)
                     }
+                    .touchButtonStyle(prominent: true)
                 }
             } else if isLoading {
                 ProgressView()
@@ -105,7 +142,9 @@ struct DetailView: View {
                     app.toggleFavorite(selected)
                 } label: {
                     Label(app.isFavorite(selected) ? "已收藏" : "收藏", systemImage: app.isFavorite(selected) ? "heart.fill" : "heart")
+                        .lineLimit(1)
                 }
+                .touchButtonStyle()
             }
             Button {
                 Task { await findMoreSources() }
@@ -113,18 +152,25 @@ struct DetailView: View {
                 if isFindingSources {
                     ProgressView()
                 } else {
-                    Label("查找更多来源", systemImage: "arrow.triangle.2.circlepath")
+                    Label(Self.findMoreTitle, systemImage: "arrow.triangle.2.circlepath").lineLimit(1)
                 }
             }
+            .touchButtonStyle()
             .disabled(isFindingSources)
         }
     }
 
+    #if os(tvOS)
+    private static let findMoreTitle = "查找更多来源"
+    #else
+    private static let findMoreTitle = "更多来源"
+    #endif
+
     // MARK: Sources
 
     private var sourcePicker: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            HStack(spacing: 20) {
+        VStack(alignment: .leading, spacing: Layout.shelfVerticalPadding * 2) {
+            HStack(spacing: Layout.shelfVerticalPadding * 2) {
                 Text("来源（可播放 \(playableHits.count) / 共 \(hits.count)）").font(.title3.bold())
                 if probes.count < hits.count {
                     ProgressView()
@@ -132,7 +178,7 @@ struct DetailView: View {
                 }
             }
             ScrollView(.horizontal) {
-                HStack(spacing: 24) {
+                HStack(spacing: Layout.shelfSpacing / 2) {
                     ForEach(listedHits) { hit in
                         Button {
                             userPicked = true
@@ -145,8 +191,10 @@ struct DetailView: View {
                                 }
                                 Text(probeStatus(hit)).font(.caption).foregroundStyle(.secondary)
                             }
-                            .frame(minWidth: 220, alignment: .leading)
+                            .frame(minWidth: Layout.sourceMinWidth, alignment: .leading)
                         }
+                        .touchButtonStyle()
+                        .tint(hit.id == selected?.id ? .accentColor : nil)
                     }
                     if !unplayableHits.isEmpty {
                         Button {
@@ -154,13 +202,15 @@ struct DetailView: View {
                         } label: {
                             Text(showUnplayable ? "隐藏无法播放的来源" : "\(unplayableHits.count) 个来源无法播放，已隐藏")
                                 .font(.callout)
-                                .frame(minWidth: 220)
+                                .frame(minWidth: Layout.sourceMinWidth)
                         }
+                        .touchButtonStyle()
                     }
                 }
-                .padding(.vertical, 20)
+                .padding(.vertical, Layout.shelfVerticalPadding)
             }
             .scrollClipDisabled()
+            .scrollIndicators(.hidden)
         }
     }
 
@@ -230,28 +280,14 @@ struct DetailView: View {
     @ViewBuilder
     private var episodesSection: some View {
         if let episodes = detail?.episodes, episodes.count > 1 {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: Layout.shelfVerticalPadding * 2) {
                 Text("选集（\(episodes.count)）").font(.title3.bold())
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 24)], spacing: 24) {
-                    ForEach(Array(episodes.enumerated()), id: \.offset) { index, episode in
-                        Button {
-                            let resume = record?.episodeIndex == index ? record?.position ?? 0 : 0
-                            play(index: index, resume: resume)
-                        } label: {
-                            Text(episode.name)
-                                .lineLimit(1)
-                                .frame(maxWidth: .infinity)
-                                .fontWeight(isCurrent(index) ? .bold : .regular)
-                                .foregroundStyle(isCurrent(index) ? Color.accentColor : .primary)
-                        }
-                    }
+                EpisodeGrid(episodes: episodes, current: record?.episodeIndex) { index in
+                    let resume = record?.episodeIndex == index ? record?.position ?? 0 : 0
+                    play(index: index, resume: resume)
                 }
             }
         }
-    }
-
-    private func isCurrent(_ index: Int) -> Bool {
-        record?.episodeIndex == index
     }
 
     // MARK: Actions
@@ -312,5 +348,27 @@ struct DetailView: View {
         let total = Int(seconds)
         let (h, m, s) = (total / 3600, (total % 3600) / 60, total % 60)
         return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+}
+
+/// Episode buttons, the current one highlighted. Used on the detail page and under the iPhone player.
+struct EpisodeGrid: View {
+    let episodes: [Episode]
+    let current: Int?
+    let select: (Int) -> Void
+
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: Layout.episodeMinWidth), spacing: Layout.shelfSpacing / 2)], spacing: Layout.shelfSpacing / 2) {
+            ForEach(Array(episodes.enumerated()), id: \.offset) { index, episode in
+                Button { select(index) } label: {
+                    Text(episode.name)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .fontWeight(index == current ? .bold : .regular)
+                        .foregroundStyle(index == current ? Color.accentColor : .primary)
+                }
+                .touchButtonStyle()
+            }
+        }
     }
 }

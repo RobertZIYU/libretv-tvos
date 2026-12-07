@@ -12,7 +12,7 @@ struct RelatedShelves: View {
     @State private var similar: [DoubanItem] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 50) {
+        VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
             if !series.isEmpty {
                 PosterShelf(title: "系列（\(series.count)）", inset: 0) {
                     ForEach(series) { group in
@@ -23,13 +23,13 @@ struct RelatedShelves: View {
                             subtitle: [group.year, group.remarks].compactMap { $0 }.joined(separator: " · "),
                             badge: group.hits.count > 1 ? "\(group.hits.count) 个来源" : nil
                         )
-                        .frame(width: 240)
+                        .frame(width: Layout.relatedPosterWidth)
                     }
                 }
             }
             if !similar.isEmpty {
                 PosterShelf(title: "同类影片", inset: 0) {
-                    ForEach(similar) { DoubanCard(item: $0).frame(width: 240) }
+                    ForEach(similar) { DoubanCard(item: $0).frame(width: Layout.relatedPosterWidth) }
                 }
             }
         }

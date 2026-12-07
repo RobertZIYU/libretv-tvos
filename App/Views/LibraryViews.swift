@@ -21,6 +21,11 @@ struct HistoryLink: View {
 
 struct HistoryView: View {
     @Environment(AppModel.self) private var app
+    #if os(tvOS)
+    private static let deleteHint = "长按遥控器触控板可删除单条记录"
+    #else
+    private static let deleteHint = "长按海报可删除单条记录"
+    #endif
 
     var body: some View {
         ScrollView {
@@ -28,11 +33,11 @@ struct HistoryView: View {
                 EmptyState(systemImage: "clock", text: "还没有观看记录")
             } else {
                 HStack {
-                    Text("长按遥控器触控板可删除单条记录").font(.caption).foregroundStyle(.secondary)
+                    Text(Self.deleteHint).font(.caption).foregroundStyle(.secondary)
                     Spacer()
                     Button("清空历史", role: .destructive) { app.clearHistory() }
                 }
-                .padding(.horizontal, 80)
+                .padding(.horizontal, Layout.margin)
                 PosterGrid(items: app.history) { HistoryLink(record: $0) }
             }
         }
@@ -47,15 +52,16 @@ struct FavoritesView: View {
             if app.favorites.isEmpty {
                 EmptyState(systemImage: "heart", text: "在详情页点「收藏」后会出现在这里")
             } else {
-                PosterGrid(items: app.favorites) { hit in
+                PosterGrid(items: app.favorites) { item in
                     PosterLink(
-                        route: .detail(hit.detailRequest),
-                        title: hit.name,
-                        pic: hit.pic,
-                        subtitle: [hit.year, hit.sourceName].compactMap { $0 }.joined(separator: " · ")
+                        // Favorites synced from the desktop have no source yet: search for them instead.
+                        route: item.hit.map { .detail($0.detailRequest) } ?? .search(item.title),
+                        title: item.title,
+                        pic: item.pic,
+                        subtitle: [item.year, item.hit?.sourceName ?? item.typeName].compactMap { $0 }.joined(separator: " · ")
                     )
                     .contextMenu {
-                        Button("取消收藏", role: .destructive) { app.toggleFavorite(hit) }
+                        Button("取消收藏", role: .destructive) { app.removeFavorite(item.titleKey) }
                     }
                 }
             }
@@ -68,11 +74,12 @@ struct EmptyState: View {
     let text: String
 
     var body: some View {
-        VStack(spacing: 24) {
-            Image(systemName: systemImage).font(.system(size: 90)).foregroundStyle(.secondary)
-            Text(text).foregroundStyle(.secondary)
+        VStack(spacing: Layout.shelfSpacing / 2) {
+            Image(systemName: systemImage).font(.system(size: Layout.emptyIconSize)).foregroundStyle(.secondary)
+            Text(text).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 200)
+        .padding(.horizontal, Layout.margin)
+        .padding(.top, Layout.emptyTopPadding)
     }
 }

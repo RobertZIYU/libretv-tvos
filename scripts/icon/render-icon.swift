@@ -1,6 +1,6 @@
 import AppKit
 
-// Renders LibreTV's layered tvOS icon and top-shelf images. Usage: render <outdir>
+// Renders LibreTV's layered tvOS icon and top-shelf images, and the iPhone icon. Usage: render <tv brandassets dir> [ios appiconset dir]
 let out = URL(fileURLWithPath: CommandLine.arguments[1])
 
 func png(_ name: String, _ w: Int, _ h: Int, opaque: Bool, _ draw: (CGContext, CGFloat, CGFloat) -> Void) {
@@ -100,4 +100,21 @@ for (set, w, h) in [("Top Shelf Image.imageset", 1920, 720), ("Top Shelf Image W
             wordmark(ctx, origin: CGPoint(x: w * 0.30 + h * 0.42, y: h * 0.47), size: h * 0.2)
         }
     }
+}
+
+if CommandLine.arguments.count > 2 {
+    let iosOut = URL(fileURLWithPath: CommandLine.arguments[2])
+    try! FileManager.default.createDirectory(at: iosOut, withIntermediateDirectories: true)
+    let ctx = CGContext(data: nil, width: 1024, height: 1024, bitsPerComponent: 8, bytesPerRow: 0,
+                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+    background(ctx, 1024, 1024)
+    logo(ctx, center: CGPoint(x: 512, y: 512), height: 1024 * 0.36)
+    NSGraphicsContext.restoreGraphicsState()
+    let dest = CGImageDestinationCreateWithURL(iosOut.appendingPathComponent("icon-1024.png") as CFURL, "public.png" as CFString, 1, nil)!
+    CGImageDestinationAddImage(dest, ctx.makeImage()!, nil)
+    CGImageDestinationFinalize(dest)
+    let contents = #"{"images":[{"filename":"icon-1024.png","idiom":"universal","platform":"ios","size":"1024x1024"}],"info":{"author":"xcode","version":1}}"#
+    try! contents.write(to: iosOut.appendingPathComponent("Contents.json"), atomically: true, encoding: .utf8)
 }

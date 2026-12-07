@@ -31,20 +31,21 @@ struct PosterImage: View {
     @State private var image: UIImage?
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(white: 0.22), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
-            if let image {
-                Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                Text(title)
-                    .font(.headline)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .padding()
+        // The 2:3 base sets the size; the image is an overlay so a landscape cover is cropped, not widened.
+        LinearGradient(colors: [Color(white: 0.22), Color(white: 0.12)], startPoint: .top, endPoint: .bottom)
+            .aspectRatio(2 / 3, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().aspectRatio(contentMode: .fill)
+                } else {
+                    Text(title)
+                        .font(.headline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                        .padding()
+                }
             }
-        }
-        .aspectRatio(2 / 3, contentMode: .fit)
-        .clipped()
+            .clipped()
         .task(id: url) {
             image = nil
             guard let url, !url.isEmpty else { return }
@@ -62,16 +63,16 @@ struct PosterTile: View {
     var progress: Double?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: Layout.shelfSpacing / 3) {
             PosterImage(url: pic, title: title)
                 .overlay(alignment: .topTrailing) {
                     if let badge {
                         Text(badge)
                             .font(.caption2.bold())
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
+                            .padding(.horizontal, Layout.posterCorner * 0.8)
+                            .padding(.vertical, Layout.posterCorner / 3)
                             .background(.black.opacity(0.7), in: Capsule())
-                            .padding(10)
+                            .padding(Layout.posterCorner * 0.8)
                     }
                 }
                 .overlay(alignment: .bottom) {
@@ -82,10 +83,10 @@ struct PosterTile: View {
                                 Rectangle().fill(Color.accentColor).frame(width: geo.size.width * progress)
                             }
                         }
-                        .frame(height: 8)
+                        .frame(height: Layout.posterCorner * 2 / 3)
                     }
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .clipShape(RoundedRectangle(cornerRadius: Layout.posterCorner))
                 .modifier(PosterFocusEffect())
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout).lineLimit(1)
@@ -158,13 +159,11 @@ struct PosterGrid<Item: Identifiable, Cell: View>: View {
     let items: [Item]
     @ViewBuilder let cell: (Item) -> Cell
 
-    private let columns = [GridItem(.adaptive(minimum: 250, maximum: 280), spacing: 48, alignment: .top)]
-
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 60) {
+        LazyVGrid(columns: [Layout.gridColumn], alignment: .leading, spacing: Layout.gridRowSpacing) {
             ForEach(items) { cell($0) }
         }
-        .padding(.horizontal, 80)
-        .padding(.vertical, 30)
+        .padding(.horizontal, Layout.margin)
+        .padding(.vertical, Layout.gridRowSpacing / 2)
     }
 }

@@ -6,7 +6,7 @@ struct HomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 50) {
+            LazyVStack(alignment: .leading, spacing: Layout.sectionSpacing) {
                 if app.sources.isEmpty {
                     NoSourcesBanner()
                 }
@@ -17,7 +17,7 @@ struct HomeView: View {
                     DoubanShelf(category: category)
                 }
             }
-            .padding(.vertical, 40)
+            .padding(.vertical, Layout.sectionSpacing * 0.8)
         }
     }
 }
@@ -30,27 +30,28 @@ struct NoSourcesBanner: View {
             Text("LibreTV 不内置视频源。请到「设置」添加采集站 API、导入订阅链接，或连接你自己部署的 LibreTV 服务器。")
                 .foregroundStyle(.secondary)
         }
-        .padding(40)
+        .padding(Layout.margin / 2)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 30))
-        .padding(.horizontal, 80)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: Layout.posterCorner * 2.5))
+        .padding(.horizontal, Layout.margin)
     }
 }
 
 /// A titled horizontal row of posters. `inset` lines the first poster up with the page's content margin.
 struct PosterShelf<Content: View>: View {
     let title: String
-    var inset: CGFloat = 80
+    var inset: CGFloat = Layout.margin
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 20) {
+        VStack(alignment: .leading, spacing: Layout.shelfVerticalPadding * 2) {
             Text(title).font(.title3.bold()).padding(.horizontal, inset)
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: 40) { content }
+                LazyHStack(alignment: .top, spacing: Layout.shelfSpacing) { content }
                     .padding(.horizontal, inset)
-                    .padding(.vertical, 20)
+                    .padding(.vertical, Layout.shelfVerticalPadding)
             }
+            .scrollIndicators(.hidden)
             .scrollClipDisabled()
         }
     }
@@ -61,7 +62,7 @@ struct ContinueWatchingShelf: View {
 
     var body: some View {
         PosterShelf(title: "继续观看") {
-            ForEach(records) { HistoryLink(record: $0).frame(width: 260) }
+            ForEach(records) { HistoryLink(record: $0).frame(width: Layout.posterWidth) }
         }
     }
 }
@@ -76,14 +77,14 @@ struct DoubanShelf: View {
         PosterShelf(title: category.name) {
             if items.isEmpty {
                 ForEach(0..<6, id: \.self) { _ in
-                    RoundedRectangle(cornerRadius: 12)
+                    RoundedRectangle(cornerRadius: Layout.posterCorner)
                         .fill(Color(white: 0.15))
                         .aspectRatio(2 / 3, contentMode: .fit)
-                        .frame(width: 260)
+                        .frame(width: Layout.posterWidth)
                         .overlay { if failed { Text("加载失败").foregroundStyle(.secondary) } }
                 }
             }
-            ForEach(items) { DoubanCard(item: $0).frame(width: 260) }
+            ForEach(items) { DoubanCard(item: $0).frame(width: Layout.posterWidth) }
         }
         .task {
             guard items.isEmpty else { return }

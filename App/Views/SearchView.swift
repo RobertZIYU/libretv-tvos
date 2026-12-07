@@ -33,7 +33,7 @@ struct SearchResultsView: View {
 
     var body: some View {
         ScrollView {
-            Text("搜索：\(query)").font(.title2.bold()).padding(.horizontal, 80).frame(maxWidth: .infinity, alignment: .leading)
+            Text("搜索：\(query)").font(.title2.bold()).padding(.horizontal, Layout.margin).frame(maxWidth: .infinity, alignment: .leading)
             SearchResultsContent(model: model, onBack: { dismiss() })
         }
         .onAppear { model.search(query, app: app) }
@@ -50,7 +50,7 @@ struct SearchResultsContent: View {
         VStack(alignment: .leading, spacing: 20) {
             if app.enabledSources.isEmpty {
                 NoSourcesBanner()
-                backButton.padding(.horizontal, 80)
+                backButton.padding(.horizontal, Layout.margin)
             } else {
                 status
                 PosterGrid(items: model.groups) { group in
@@ -66,12 +66,18 @@ struct SearchResultsContent: View {
         }
     }
 
-    @ViewBuilder
     private var status: some View {
-        HStack(spacing: 20) {
+        #if os(tvOS)
+        let layout = AnyLayout(HStackLayout(spacing: 20))
+        #else
+        let layout = AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+        #endif
+        return layout {
             if model.isSearching {
-                ProgressView()
-                Text("正在搜索 \(model.finishedSources)/\(model.totalSources) 个来源…")
+                HStack(spacing: 12) {
+                    ProgressView()
+                    Text("正在搜索 \(model.finishedSources)/\(model.totalSources) 个来源…")
+                }
             } else if !model.query.isEmpty {
                 Text(model.groups.isEmpty ? "没有找到「\(model.query)」" : "找到 \(model.groups.count) 个结果")
                 if !model.failures.isEmpty {
@@ -82,12 +88,11 @@ struct SearchResultsContent: View {
                 }
             }
             if model.groups.isEmpty {
-                Spacer().frame(width: 20)
-                backButton
+                backButton.touchButtonStyle()
             }
         }
         .font(.callout)
-        .padding(.horizontal, 80)
+        .padding(.horizontal, Layout.margin)
     }
 
     @ViewBuilder
@@ -104,23 +109,23 @@ private struct SearchHistoryList: View {
 
     var body: some View {
         if !app.searchHistory.isEmpty {
-            VStack(alignment: .leading, spacing: 24) {
+            VStack(alignment: .leading, spacing: Layout.shelfSpacing / 2) {
                 HStack {
                     Text("最近搜索").font(.title3.bold())
                     Spacer()
                     Button("清除") { app.clearSearchHistory() }
                 }
                 ScrollView(.horizontal) {
-                    HStack(spacing: 24) {
+                    HStack(spacing: Layout.shelfSpacing / 2) {
                         ForEach(app.searchHistory, id: \.self) { term in
-                            Button(term) { select(term) }
+                            Button(term) { select(term) }.touchButtonStyle()
                         }
                     }
-                    .padding(.vertical, 20)
+                    .padding(.vertical, Layout.shelfVerticalPadding)
                 }
                 .scrollClipDisabled()
             }
-            .padding(.horizontal, 80)
+            .padding(.horizontal, Layout.margin)
         }
     }
 }

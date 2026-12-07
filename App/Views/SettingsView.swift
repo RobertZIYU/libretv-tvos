@@ -4,11 +4,14 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var sheet: SettingsSheet?
+    @State private var showAccount = false
     @State private var message: String?
 
     var body: some View {
         @Bindable var app = app
         List {
+            AccountSection { showAccount = true }
+
             Section {
                 Button { sheet = .server } label: {
                     Label("连接我的 LibreTV 服务器", systemImage: "server.rack")
@@ -22,7 +25,9 @@ struct SettingsView: View {
             } header: {
                 Text("添加点播源")
             } footer: {
+                #if os(tvOS)
                 Text("用 iPhone 输入更方便：Apple TV 弹出键盘时，iPhone 会收到输入通知。")
+                #endif
             }
 
             Section("点播源（已启用 \(app.enabledSources.count) / \(app.sources.count)）") {
@@ -88,7 +93,7 @@ struct SettingsView: View {
             }
 
             Section {
-                Text("LibreTV for Apple TV · 基于 LibreSpark/LibreTV 的原生客户端")
+                Text("LibreTV · 基于 LibreSpark/LibreTV 的原生客户端")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -96,6 +101,9 @@ struct SettingsView: View {
         .sheet(item: $sheet) { kind in
             AddSourcesSheet(kind: kind) { message = $0 }
                 .environment(app)
+        }
+        .sheet(isPresented: $showAccount) {
+            AccountSheet().environment(app)
         }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("好") {}
@@ -216,5 +224,120 @@ private struct AddSourcesSheet: View {
     private func finish(_ text: String) {
         dismiss()
         onDone(text)
+    }
+}
+
+/// Sign-in state for syncing history and favorites across devices.
+private struct AccountSection: View {
+    @Environment(AppModel.self) private var app
+    let showLogin: () -> Void
+
+    /// The Apple TV is shared, so it offers the "who's watching" screen instead of a single sign-in.
+    @ViewBuilder
+    private var switchAccountButton: some View {
+        #if os(tvOS)
+        Button { app.sync.isPickingAccount = true } label: { Label("切换账号", systemImage: "person.2") }
+        #endif
+    }
+
+    var body: some View {
+        let sync = app.sync
+        Section {
+            if !sync.isConfigured {
+                Text("这个版本没有配置同步服务器").foregroundStyle(.secondary)
+            } else if let session = sync.session {
+                LabeledContent("已登录", value: session.username)
+                Button {
+                    Task { await sync.syncNow() }
+                } label: {
+                    HStack {
+                        Text("立即同步")
+                        Spacer()
+                        if sync.isSyncing {
+                            ProgressView()
+                        } else if let lastSynced = sync.lastSynced {
+                            Text("上次同步：\(lastSynced.formatted(date: .omitted, time: .shortened))").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .disabled(sync.isSyncing)
+                switchAccountButton
+                Button("退出登录", role: .destructive) { Task { await sync.logout() } }
+            } else {
+                Button(action: showLogin) { Label("登录或注册账号", systemImage: "person.crop.circle") }
+                switchAccountButton
+            }
+            if let error = sync.lastError {
+                Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+        } header: {
+            Text("账号同步")
+        } footer: {
+            #if os(tvOS)
+            Text("当前：\(sync.session?.username ?? "访客")。")
+            #endif
+            Text("在 iPhone、Apple TV 和电脑上登录同一个账号，观看进度和收藏会自动同步。")
+        }
+    }
+}
+
+struct AccountSheet: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.dismiss) private var dismiss
+    @State private var username = ""
+    @State private var password = ""
+    @State private var isWorking = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("用户名", text: $username)
+                        .textContentType(.username)
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                        #endif
+                    SecureField("密码（至少 6 位）", text: $password)
+                        .textContentType(.password)
+                } footer: {
+                    Text("第一次用就点「注册」，其他设备上用同一个用户名和密码「登录」。")
+                }
+                Section {
+                    Button { submit(register: false) } label: { centered("登录") }
+                    Button { submit(register: true) } label: { centered("注册新账号") }
+                }
+                .disabled(isWorking || username.trimmingCharacters(in: .whitespaces).isEmpty || password.count < 6)
+                if isWorking {
+                    ProgressView().frame(maxWidth: .infinity)
+                }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                }
+            }
+            .navigationTitle("账号同步")
+            #if os(iOS)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } } }
+            #endif
+        }
+    }
+
+    private func centered(_ text: String) -> some View {
+        Text(text).frame(maxWidth: .infinity)
+    }
+
+    private func submit(register: Bool) {
+        isWorking = true
+        error = nil
+        Task {
+            defer { isWorking = false }
+            do {
+                try await app.sync.login(username: username.trimmingCharacters(in: .whitespaces), password: password, register: register)
+                dismiss()
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
     }
 }
