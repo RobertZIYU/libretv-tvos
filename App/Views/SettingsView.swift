@@ -52,6 +52,29 @@ struct SettingsView: View {
                 }
             }
 
+            if !app.pausedSources.isEmpty {
+                Section {
+                    ForEach(app.pausedSources) { source in
+                        Button {
+                            app.resume(source)
+                        } label: {
+                            HStack {
+                                Text(source.name)
+                                Spacer()
+                                if let until = app.health[source.url]?.pausedUntil {
+                                    Text("\(until, style: .relative)后自动恢复").font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                    Button("全部恢复") { app.resumeAllSources() }
+                } header: {
+                    Text("已暂停的点播源（\(app.pausedSources.count)）")
+                } footer: {
+                    Text("连续搜索失败的来源会暂时不参与搜索，到时间自动恢复；搜索成功一次就会立即恢复。点一下可以马上恢复。")
+                }
+            }
+
             Section("播放") {
                 Toggle("过滤视频中插广告", isOn: $app.settings.filterAds)
                 Toggle("自动播放下一集", isOn: $app.settings.autoplayNext)

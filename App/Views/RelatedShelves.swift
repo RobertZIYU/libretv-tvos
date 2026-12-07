@@ -44,7 +44,7 @@ struct RelatedShelves: View {
     private func loadSeries() async -> [SearchGroup] {
         let base = TitleMatching.seriesBase(title)
         var hits: [SearchHit] = []
-        for await outcome in app.cms.searchAll(base, sources: app.enabledSources, filterAdult: app.settings.filterAdult) {
+        for await outcome in app.searchAll(base) {
             hits += outcome.hits
         }
         return SearchAggregation.seriesEntries(SearchAggregation.group(hits, query: base), currentTitle: title)

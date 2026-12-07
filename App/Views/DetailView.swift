@@ -13,6 +13,7 @@ struct DetailView: View {
     @State private var isLoading = false
     @State private var isFindingSources = false
     @State private var detailCache: [String: VideoDetail] = [:]
+    @State private var failedDetails: Set<String> = []
 
     private var title: String { detail?.title ?? selected?.name ?? request.title }
     private var record: WatchRecord? { app.watchRecord(forAnyOf: hits) }
@@ -37,9 +38,9 @@ struct DetailView: View {
         }
         .task {
             guard hits.isEmpty else { return }
-            hits = request.hits
+            hits = app.ranked(request.hits)
             let preferred = record.flatMap { r in hits.first { $0.id == r.id } } ?? hits.first
-            if let preferred { await select(preferred) }
+            if let preferred { await select(preferred, autoAdvance: true) }
         }
     }
 
@@ -171,7 +172,8 @@ struct DetailView: View {
 
     // MARK: Actions
 
-    private func select(_ hit: SearchHit) async {
+    /// With `autoAdvance`, a source whose details fail to load is skipped for the next one, searching more if all fail.
+    private func select(_ hit: SearchHit, autoAdvance: Bool = false) async {
         selected = hit
         loadError = nil
         if let cached = detailCache[hit.id] {
@@ -188,6 +190,20 @@ struct DetailView: View {
             detail = result
         } catch {
             guard selected?.id == hit.id else { return }
+            failedDetails.insert(hit.id)
+            if autoAdvance {
+                if let next = hits.first(where: { !failedDetails.contains($0.id) }) {
+                    await select(next, autoAdvance: true)
+                    return
+                }
+                if !isFindingSources {
+                    await findMoreSources()
+                    if let next = hits.first(where: { !failedDetails.contains($0.id) }) {
+                        await select(next, autoAdvance: true)
+                        return
+                    }
+                }
+            }
             loadError = "\(hit.sourceName)：\(error.localizedDescription)" + (hits.count > 1 ? "，请换个来源" : "")
         }
     }
@@ -210,7 +226,7 @@ struct DetailView: View {
         defer { isFindingSources = false }
         let target = TitleMatching.normalize(request.title)
         let known = Set(hits.map(\.id))
-        for await outcome in app.cms.searchAll(request.title, sources: app.enabledSources, filterAdult: app.settings.filterAdult) {
+        for await outcome in app.searchAll(request.title, includePaused: true) {
             let matches = outcome.hits.filter { TitleMatching.normalize($0.name) == target && !known.contains($0.id) }
             let existing = Set(hits.map(\.id))
             hits.append(contentsOf: matches.filter { !existing.contains($0.id) })

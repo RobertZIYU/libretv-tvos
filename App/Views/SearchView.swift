@@ -77,6 +77,9 @@ struct SearchResultsContent: View {
                 if !model.failures.isEmpty {
                     Text("· \(model.failures.count) 个来源失败").foregroundStyle(.secondary)
                 }
+                if !app.pausedSources.isEmpty {
+                    Text("· \(app.pausedSources.count) 个来源连续失败，已暂停").foregroundStyle(.secondary)
+                }
             }
             if model.groups.isEmpty {
                 Spacer().frame(width: 20)

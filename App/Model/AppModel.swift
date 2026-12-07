@@ -33,6 +33,7 @@ final class AppModel {
     private(set) var history: [WatchRecord] { didSet { save(history, key: Keys.history) } }
     private(set) var favorites: [SearchHit] { didSet { save(favorites, key: Keys.favorites) } }
     private(set) var searchHistory: [String] { didSet { save(searchHistory, key: Keys.searchHistory) } }
+    private(set) var health: [String: SourceHealth] { didSet { save(health, key: Keys.health) } }
 
     /// The episode currently presented full-screen; not persisted.
     var nowPlaying: PlaybackRequest?
@@ -48,6 +49,7 @@ final class AppModel {
         static let favorites = "favorites.v1"
         static let searchHistory = "searchHistory.v1"
         static let bundledSeen = "bundledSourcesSeen.v1"
+        static let health = "sourceHealth.v1"
     }
 
     private static let maxHistory = 100
@@ -60,6 +62,7 @@ final class AppModel {
         history = Self.load([WatchRecord].self, key: Keys.history, defaults: defaults) ?? []
         favorites = Self.load([SearchHit].self, key: Keys.favorites, defaults: defaults) ?? []
         searchHistory = Self.load([String].self, key: Keys.searchHistory, defaults: defaults) ?? []
+        health = Self.load([String: SourceHealth].self, key: Keys.health, defaults: defaults) ?? [:]
         mergeNewBundledSources()
     }
 
@@ -74,6 +77,48 @@ final class AppModel {
 
     var enabledSources: [VodSource] {
         sources.filter { $0.isEnabled && (!settings.filterAdult || !$0.isAdult) }
+    }
+
+    /// Enabled sources minus the ones paused after repeated search failures.
+    var searchableSources: [VodSource] {
+        enabledSources.filter { !(health[$0.url]?.isPaused() ?? false) }
+    }
+
+    var pausedSources: [VodSource] {
+        enabledSources.filter { health[$0.url]?.isPaused() ?? false }
+    }
+
+    /// Searches every searchable source (or every enabled one with `includePaused`), recording each source's outcome.
+    func searchAll(_ query: String, includePaused: Bool = false) -> AsyncStream<SourceSearchOutcome> {
+        let upstream = cms.searchAll(query, sources: includePaused ? enabledSources : searchableSources, filterAdult: settings.filterAdult)
+        return AsyncStream { continuation in
+            let task = Task { @MainActor in
+                for await outcome in upstream {
+                    guard !Task.isCancelled else { break }
+                    self.health[outcome.source.url, default: SourceHealth()].recordSearch(succeeded: outcome.error == nil)
+                    continuation.yield(outcome)
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    func recordPlayback(_ hit: SearchHit, succeeded: Bool) {
+        health[hit.sourceURL, default: SourceHealth()].recordPlayback(succeeded: succeeded)
+    }
+
+    /// Orders hits for the same title so sources that have been playing well come first.
+    func ranked(_ hits: [SearchHit]) -> [SearchHit] {
+        SourceRanking.rank(hits, health: health)
+    }
+
+    func resume(_ source: VodSource) {
+        health[source.url]?.resume()
+    }
+
+    func resumeAllSources() {
+        for url in health.keys { health[url]?.resume() }
     }
 
     func source(for hit: SearchHit) -> VodSource {

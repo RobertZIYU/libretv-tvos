@@ -29,7 +29,6 @@ targets:
         UIUserInterfaceStyle: Dark
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-          NSAllowsArbitraryLoadsForMedia: true
     settings:
       base:
         PRODUCT_NAME: LibreTV

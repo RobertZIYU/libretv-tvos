@@ -29,10 +29,9 @@ final class SearchModel {
             isSearching = false
             return
         }
-        let sources = app.enabledSources
-        totalSources = sources.count
-        isSearching = !sources.isEmpty
-        let stream = app.cms.searchAll(trimmed, sources: sources, filterAdult: app.settings.filterAdult)
+        totalSources = app.searchableSources.count
+        isSearching = totalSources > 0
+        let stream = app.searchAll(trimmed)
         task = Task { [weak self] in
             for await outcome in stream {
                 guard let self, !Task.isCancelled else { return }

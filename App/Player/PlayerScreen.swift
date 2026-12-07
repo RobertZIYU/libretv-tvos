@@ -13,11 +13,15 @@ struct PlayerScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let controller {
-                PlayerViewControllerRepresentable(controller: controller)
-                    .ignoresSafeArea()
                 if let message = controller.errorMessage {
+                    // The player view is removed so it can't keep the remote's focus away from the buttons.
                     errorOverlay(message)
-                } else if let message = controller.switchingMessage {
+                        .onExitCommand { dismiss() }
+                } else {
+                    PlayerViewControllerRepresentable(controller: controller)
+                        .ignoresSafeArea()
+                }
+                if controller.errorMessage == nil, let message = controller.switchingMessage {
                     Label(message, systemImage: "arrow.triangle.2.circlepath")
                         .font(.callout)
                         .padding(.horizontal, 36)

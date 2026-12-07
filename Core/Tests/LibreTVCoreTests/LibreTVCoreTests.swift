@@ -177,3 +177,37 @@ import Testing
         #expect(TitleMatching.sequelInfo("1917") == nil)
     }
 }
+
+@Suite struct SourceHealthTests {
+    @Test func pausesAfterRepeatedFailuresWithGrowingBackoffAndResumesOnSuccess() {
+        let now = Date(timeIntervalSince1970: 0)
+        var h = SourceHealth()
+        h.recordSearch(succeeded: false, at: now)
+        h.recordSearch(succeeded: false, at: now)
+        #expect(!h.isPaused(at: now))
+        h.recordSearch(succeeded: false, at: now)
+        #expect(h.isPaused(at: now.addingTimeInterval(29 * 60)))
+        #expect(!h.isPaused(at: now.addingTimeInterval(31 * 60)))
+        h.recordSearch(succeeded: false, at: now)
+        #expect(h.isPaused(at: now.addingTimeInterval(59 * 60)))
+        for _ in 0..<20 { h.recordSearch(succeeded: false, at: now) }
+        #expect(!h.isPaused(at: now.addingTimeInterval(24 * 3600 + 1)))
+        h.recordSearch(succeeded: true, at: now)
+        #expect(!h.isPaused(at: now))
+    }
+
+    @Test func ranksWorkingSourcesFirstAndSinksOnesThatRecentlyBroke() {
+        func hit(_ url: String) -> SearchHit {
+            SearchHit(sourceName: url, sourceURL: url, vodId: "1", name: "片")
+        }
+        var good = SourceHealth(), broken = SourceHealth()
+        for _ in 0..<5 { good.recordPlayback(succeeded: true) }
+        for _ in 0..<5 { broken.recordPlayback(succeeded: true) }
+        for _ in 0..<3 { broken.recordPlayback(succeeded: false) }
+        let ranked = SourceRanking.rank([hit("a"), hit("broken"), hit("b"), hit("good")], health: ["good": good, "broken": broken])
+        #expect(ranked.map(\.sourceURL) == ["good", "a", "b", "broken"])
+        var bad = SourceHealth()
+        bad.recordPlayback(succeeded: false)
+        #expect(SourceRanking.rank([hit("bad"), hit("a")], health: ["bad": bad]).map(\.sourceURL) == ["a", "bad"])
+    }
+}

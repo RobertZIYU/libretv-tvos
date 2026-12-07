@@ -39,6 +39,9 @@ final class PlaybackController {
     private var failObserver: NSObjectProtocol?
     private var lastSaved = Date.distantPast
     private var alternatives: [SearchHit]
+    private var tried: Set<String> = []
+    private var searchedForMore = false
+    private var playedCurrentHit = false
     private var isStopped = false
 
     var currentEpisode: Episode { episodes[episodeIndex] }
@@ -50,6 +53,7 @@ final class PlaybackController {
         hit = request.hit
         episodes = request.episodes
         alternatives = request.alternatives
+        tried = [request.hit.id]
         episodeIndex = min(max(0, request.startIndex), max(0, request.episodes.count - 1))
         timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 600), queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
@@ -133,6 +137,10 @@ final class PlaybackController {
         switch item.status {
         case .readyToPlay:
             switchingMessage = nil
+            if !playedCurrentHit {
+                playedCurrentHit = true
+                app.recordPlayback(hit, succeeded: true)
+            }
             if let seek = pendingSeek {
                 pendingSeek = nil
                 player.seek(to: CMTime(seconds: seek, preferredTimescale: 600))
@@ -152,6 +160,7 @@ final class PlaybackController {
             load(index: episodeIndex, resumeAt: position, adFilter: false)
         } else {
             player.replaceCurrentItem(with: nil)
+            if !playedCurrentHit { app.recordPlayback(hit, succeeded: false) }
             Task { await switchSource(resumeAt: position, lastError: error) }
         }
     }
@@ -160,8 +169,15 @@ final class PlaybackController {
     private func switchSource(resumeAt position: Double, lastError: Error?) async {
         let failedEpisode = currentEpisode.name
         let failedIndex = episodeIndex
-        while !alternatives.isEmpty, !isStopped {
+        while !isStopped {
+            if alternatives.isEmpty, !searchedForMore {
+                searchedForMore = true
+                switchingMessage = "这些来源都无法播放，正在搜索更多来源…"
+                alternatives = await moreSources()
+            }
+            guard !alternatives.isEmpty else { break }
             let next = alternatives.removeFirst()
+            tried.insert(next.id)
             switchingMessage = "\(hit.sourceName) 无法播放，正在换到 \(next.sourceName)…"
             let source = app.source(for: next)
             guard let detail = try? await withDeadline(seconds: 15, { try await self.app.cms.detail(vodId: next.vodId, source: source) }),
@@ -170,6 +186,7 @@ final class PlaybackController {
                 ?? (detail.episodes.indices.contains(failedIndex) ? failedIndex : nil)
             guard let index else { continue }
             hit = next
+            playedCurrentHit = false
             episodes = detail.episodes
             load(index: index, resumeAt: position, adFilter: app.settings.filterAds)
             return
@@ -177,6 +194,18 @@ final class PlaybackController {
         switchingMessage = nil
         guard !isStopped else { return }
         errorMessage = lastError.map { "所有来源都无法播放（\($0.localizedDescription)）" } ?? "所有来源都无法播放此视频"
+    }
+
+    /// Every enabled source, paused ones included, searched for this title; untried matches only, same year and best record first.
+    private func moreSources() async -> [SearchHit] {
+        let target = TitleMatching.normalize(request.title)
+        let year = request.hit.year
+        var found: [SearchHit] = []
+        for await outcome in app.searchAll(request.title, includePaused: true) {
+            found += outcome.hits.filter { TitleMatching.normalize($0.name) == target && !tried.contains($0.id) }
+        }
+        let ranked = app.ranked(found)
+        return ranked.filter { $0.year == year } + ranked.filter { $0.year != year }
     }
 
     private func didFinishEpisode() {
