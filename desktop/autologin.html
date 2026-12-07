@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><title>LibreTV</title>
+<style>body{background:#0b0b0d;color:#888;font:16px -apple-system,"PingFang SC","Microsoft YaHei UI",sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;margin:0}</style>
+</head>
+<body>
+<p id="msg">正在打开 LibreTV……</p>
+<script>
+// Signs in to the local server (password injected by build.sh), then opens the TV-style UI.
+(async () => {
+  const next = new URLSearchParams(location.search).get("next");
+  const target = next && next.startsWith("/") && !next.startsWith("//") ? next : "/tv/index.html";
+  try {
+    const status = await (await fetch("/api/status")).json();
+    if (status.passwordRequired && !status.verified) {
+      const res = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: "__LTV_PASSWORD__" }) });
+      if (!res.ok) throw new Error((await res.json()).error || res.status);
+    }
+    location.replace(target);
+  } catch (e) {
+    document.getElementById("msg").textContent = "自动登录失败：" + e.message;
+  }
+})();
+</script>
+</body>
+</html>

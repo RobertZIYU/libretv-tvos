@@ -1,0 +1,20 @@
+LibreTV（Mac 版）
+
+安装：把左边的 LibreTV 拖到右边的「应用程序」文件夹里。
+之后在启动台（Launchpad）或「应用程序」里打开 LibreTV。
+
+第一次打开时 macOS 可能提示「无法验证开发者」或「已损坏」：
+  · 在「应用程序」里右键点 LibreTV →「打开」→ 再点「打开」；
+  · 如果没有「打开」按钮：系统设置 → 隐私与安全性 → 往下翻，点「仍要打开」；
+  · 还不行的话，打开「终端」粘贴下面这行回车：
+      xattr -dr com.apple.quarantine /Applications/LibreTV.app
+只需要做一次。
+
+使用：界面和 Apple TV 版一样，首页推荐、搜索、详情页自动挑选能播的最清晰来源，
+一键播放；某个来源坏了会自动换下一个。关闭窗口或 ⌘Q 就退出了。
+
+播放快捷键：空格 暂停/播放，← → 快退/快进 10 秒，↑ ↓ 音量，F 全屏，N 下一集，Esc 返回。
+
+已内置 __SOURCE_COUNT__ 个片源。支持 Apple 芯片和 Intel 芯片的 Mac，需要 macOS 14 或更新。
+
+基于开源项目 LibreTV（AGPL-3.0），内置 Node.js 和 hls.js。

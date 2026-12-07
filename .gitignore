@@ -7,3 +7,6 @@ DerivedData/
 Config/Local.xcconfig
 build/
 App/Sources.json
+desktop/.cache/
+desktop/dist/
+desktop/private/
