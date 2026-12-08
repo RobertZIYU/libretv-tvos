@@ -1,12 +1,11 @@
 // Entry: loads the source list, then starts the router.
-import { route, startRouter } from './router.js';
-import { openSearchModal } from './search-modal.js';
+import { navigate, parse, route, startRouter } from './router.js';
 import { loadSources } from './sources.js';
 import { startSync } from './sync.js';
 import { renderDetail } from './views/detail.js';
 import { renderHome } from './views/home.js';
 import { renderFavorites, renderHistory } from './views/library.js';
-import { renderSearch } from './views/search.js';
+import { focusSearchBox, renderSearch } from './views/search.js';
 import { renderSettings } from './views/settings.js';
 import { emptyState, h } from './ui.js';
 
@@ -18,14 +17,15 @@ route('favorites', renderFavorites);
 route('settings', renderSettings);
 route('detail', renderDetail);
 
-// "/" or ⌘K / Ctrl+K opens search from anywhere.
+// "/" or ⌘K / Ctrl+K jumps to the search box from anywhere.
 document.addEventListener('keydown', (e) => {
-  if (document.body.classList.contains('playing') || document.body.classList.contains('modal-open')) return;
+  if (document.body.classList.contains('playing')) return;
   const slash = e.key === '/' && !(e.target instanceof HTMLInputElement);
   const cmdK = e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey);
   if (slash || cmdK) {
     e.preventDefault();
-    openSearchModal({ from: document.querySelector('.search-box') || undefined });
+    if (parse().name === 'search') focusSearchBox();
+    else navigate('search');
   }
 });
 window.addEventListener('scroll', () => document.body.classList.toggle('scrolled', window.scrollY > 8), { passive: true });

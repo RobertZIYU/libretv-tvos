@@ -6,7 +6,7 @@ import SwiftUI
 struct LibreTVApp: App {
     @State private var app = AppModel()
     #if os(iOS)
-    @UIApplicationDelegateAdaptor(DownloadsAppDelegate.self) private var downloadsDelegate
+    @UIApplicationDelegateAdaptor(LibreTVAppDelegate.self) private var appDelegate
     #endif
 
     init() {
@@ -75,10 +75,6 @@ struct RootView: View {
             #endif
             Tab("设置", systemImage: "gearshape") { RoutedStack { SettingsView() } }
         }
-        #if os(iOS)
-        // iPad: a tab bar that can open into a sidebar; iPhone keeps the bottom tab bar.
-        .tabViewStyle(.sidebarAdaptable)
-        #endif
     }
 }
 

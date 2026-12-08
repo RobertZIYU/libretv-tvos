@@ -56,82 +56,10 @@ struct PlayerScreen: View {
     }
 }
 
-#else
-/// iPhone player page: video on top (the system full-screen button rotates it to landscape), episodes below.
-struct PlayerScreen: View {
-    @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
-    let request: PlaybackRequest
-    @State private var controller: PlaybackController?
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                Button { dismiss() } label: {
-                    Image(systemName: "chevron.down").font(.title3.weight(.semibold)).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("关闭")
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(request.title).font(.headline).lineLimit(1)
-                    if let controller {
-                        Text((controller.episodes.count > 1 ? "\(controller.currentEpisode.name) · " : "") + controller.hit.sourceName)
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 8)
-
-            ZStack {
-                Color.black
-                if let controller {
-                    if let message = controller.errorMessage {
-                        VStack(spacing: 10) {
-                            Image(systemName: "exclamationmark.triangle.fill").font(.title).foregroundStyle(.yellow)
-                            Text("播放失败").font(.headline)
-                            Text(message).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                        }
-                        .padding()
-                    } else {
-                        PlayerViewControllerRepresentable(controller: controller)
-                    }
-                }
-            }
-            .aspectRatio(16 / 9, contentMode: .fit)
-
-            if let controller {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 16) {
-                        if controller.errorMessage == nil, let message = controller.switchingMessage {
-                            Label(message, systemImage: "arrow.triangle.2.circlepath").font(.footnote).foregroundStyle(.secondary)
-                        }
-                        if controller.hasNext {
-                            Button { controller.playNext() } label: {
-                                Label("下一集", systemImage: "forward.end.fill")
-                            }
-                            .touchButtonStyle()
-                        }
-                        if controller.episodes.count > 1 {
-                            Text("选集（\(controller.episodes.count)）").font(.headline)
-                            EpisodeGrid(episodes: controller.episodes, current: controller.episodeIndex) { controller.play(index: $0) }
-                        }
-                    }
-                    .padding(Layout.margin)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .background(Color(white: 0.06).ignoresSafeArea())
-        .onAppear {
-            if controller == nil { controller = PlaybackController(request: request, app: app) }
-        }
-        .onDisappear { controller?.stop() }
-    }
-}
 #endif
 
-private struct PlayerViewControllerRepresentable: UIViewControllerRepresentable {
+/// The system video view. tvOS uses its controls; iOS hides them and draws its own (see TouchPlayerScreen).
+struct PlayerViewControllerRepresentable: UIViewControllerRepresentable {
     let controller: PlaybackController
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
@@ -177,7 +105,7 @@ private struct PlayerViewControllerRepresentable: UIViewControllerRepresentable 
             vc.contextualActions = []
         }
         #else
-        vc.entersFullScreenWhenPlaybackBegins = false
+        vc.showsPlaybackControls = false
         vc.allowsPictureInPicturePlayback = true
         vc.canStartPictureInPictureAutomaticallyFromInline = true
         #endif

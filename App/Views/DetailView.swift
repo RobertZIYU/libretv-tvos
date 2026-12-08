@@ -449,7 +449,8 @@ struct EpisodeGrid: View {
                     }
                     .frame(maxWidth: .infinity)
                     .fontWeight(index == current ? .bold : .regular)
-                    .foregroundStyle(index == current ? Color.accentColor : .primary)
+                    // Hierarchical styles, not fixed colors: a focused tvOS button turns white and its text must go dark.
+                    .foregroundStyle(index == current ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                 }
                 .touchButtonStyle()
             }

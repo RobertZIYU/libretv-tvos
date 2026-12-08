@@ -143,7 +143,7 @@ struct SourcesSettingsView: View {
                     } label: {
                         HStack(spacing: 20) {
                             Image(systemName: source.isEnabled ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(source.isEnabled ? Color.accentColor : .secondary)
+                                .foregroundStyle(source.isEnabled ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                             Text(source.name)
                             if source.isAdult {
                                 Text("18+").font(.caption).foregroundStyle(.secondary)
